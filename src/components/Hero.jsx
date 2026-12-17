@@ -1,14 +1,16 @@
-import { CloudFogIcon, SearchIcon } from './Icons';
+import { Link } from 'react-router-dom';
+import { CloudFogIcon, RouteIcon, SearchIcon } from './Icons';
 import './Hero.css';
 
 export default function Hero({
   searchQuery,
   onSearchChange,
   onSearchSubmit,
-  sampleLocations,
+  featuredCities = [],
   activeLocationId,
   onSelectLocation,
   searchNotice,
+  isSearching = false,
 }) {
   return (
     <section id="home" className="hero-section">
@@ -33,7 +35,7 @@ export default function Hero({
 
           <form className="hero-search-form" onSubmit={onSearchSubmit}>
             <label htmlFor="location-search" className="sr-only">
-              Search city or highway corridor
+              Search Indian city or town
             </label>
             <div className="search-input-group">
               <span className="search-icon-wrap">
@@ -43,13 +45,17 @@ export default function Hero({
                 id="location-search"
                 type="text"
                 className="search-input"
-                placeholder="Search sample route (e.g. Yamuna, Chandigarh, Lucknow)..."
+                placeholder="Search Indian city (e.g. Delhi, Agra, Jaipur, Lucknow, Shimla)..."
                 value={searchQuery}
                 onChange={(event) => onSearchChange(event.target.value)}
               />
             </div>
-            <button type="submit" className="search-button">
-              Search
+            <button
+              type="submit"
+              className="search-button"
+              disabled={isSearching}
+            >
+              {isSearching ? 'Searching...' : 'Search'}
             </button>
           </form>
 
@@ -60,9 +66,9 @@ export default function Hero({
           )}
 
           <div className="quick-locations">
-            <span className="quick-label">Try sample routes:</span>
+            <span className="quick-label">Featured cities:</span>
             <div className="quick-pills">
-              {sampleLocations.map((loc) => (
+              {featuredCities.map((loc) => (
                 <button
                   key={loc.id}
                   type="button"
@@ -71,10 +77,23 @@ export default function Hero({
                   }`}
                   onClick={() => onSelectLocation(loc)}
                 >
-                  {loc.name.split(' (')[0]}
+                  {loc.city}
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="hero-route-cta-card">
+            <div className="hero-route-cta-copy">
+              <p className="hero-route-cta-text">
+                Weather and visibility can change along your journey. Check
+                multiple checkpoints before travelling.
+              </p>
+            </div>
+            <Link to="/route-safety" className="hero-route-cta-btn">
+              <RouteIcon size={17} />
+              <span>Check Route Safety</span>
+            </Link>
           </div>
         </div>
 

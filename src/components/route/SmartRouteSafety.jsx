@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { INDIA_LOCATIONS } from '../../data/indiaLocations';
 import { FOG_RISK_COLORS } from '../../data/sampleFogMapData';
 import { searchAllIndianLocations } from '../../services/indiaGeoService';
@@ -293,9 +294,9 @@ export default function SmartRouteSafety({
                         : `${activeRoute.overallRisk} Route Risk`}
                     </span>
                   </div>
-                  <a href="#live-fog-map" className="view-on-map-link">
-                    View Route on Map ↓
-                  </a>
+                  <Link to="/map" className="view-on-map-link">
+                    View Route on Map →
+                  </Link>
                 </div>
               </div>
 

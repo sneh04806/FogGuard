@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { searchLocalIndiaLocations } from '../src/services/indiaGeoService.js';
+import { getFeaturedHomeCities } from '../src/data/sampleWeatherData.js';
 import { getWeatherSnapshot } from '../src/services/weatherService.js';
 import {
   evaluateVisibilityAlert,
@@ -46,6 +47,18 @@ test('indiaGeoService local search finds Indian cities and states', () => {
 
   const upMatches = searchLocalIndiaLocations('Uttar Pradesh', 10);
   assert.ok(upMatches.length >= 3);
+});
+
+test('featured homepage cities resolve to 4 valid Indian cities with coordinates', () => {
+  const featured = getFeaturedHomeCities();
+  assert.deepEqual(
+    featured.map((c) => c.id),
+    ['delhi', 'agra', 'jaipur', 'lucknow']
+  );
+  for (const city of featured) {
+    assert.ok(city.city && city.state);
+    assert.equal(city.coordinates.length, 2);
+  }
 });
 
 test('weatherService getWeatherSnapshot never fabricates readings for non-sample cities', () => {

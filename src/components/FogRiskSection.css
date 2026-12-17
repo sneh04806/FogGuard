@@ -49,6 +49,11 @@
   color: #991b1b;
 }
 
+.risk-status-pill.risk-unavailable {
+  background-color: #e2e8f0;
+  color: #334155;
+}
+
 /* 4-stage visual indicator */
 .risk-scale {
   display: grid;
@@ -148,10 +153,49 @@
   margin-bottom: 6px;
 }
 
+.safety-advice-content {
+  flex: 1;
+}
+
 .safety-advice-text {
   font-size: 0.96rem;
   color: var(--white);
   font-weight: 500;
+}
+
+.safety-route-promo {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(186, 230, 253, 0.2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.safety-route-promo-text {
+  font-size: 0.88rem;
+  color: var(--ice-200);
+}
+
+.safety-route-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  background-color: var(--ice-500);
+  color: var(--white);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.safety-route-cta-btn:hover {
+  background-color: var(--ice-600);
+  transform: translateY(-1px);
 }
 
 @media (max-width: 820px) {

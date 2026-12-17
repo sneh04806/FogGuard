@@ -63,6 +63,15 @@
   opacity: 0.85;
 }
 
+.footer-nav-link {
+  transition: color 0.15s ease;
+}
+
+.footer-nav-link:hover {
+  color: var(--white);
+  text-decoration: underline;
+}
+
 .footer-bottom {
   border-top: 1px solid rgba(186, 230, 253, 0.12);
   padding: 18px 0;

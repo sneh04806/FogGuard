@@ -1,13 +1,14 @@
 import { useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
 import { CloudFogIcon, MenuIcon, CloseIcon } from './Icons';
 import './Navbar.css';
 
 const NAV_LINKS = [
-  { label: 'Home', href: '#home' },
-  { label: 'Live Fog Map', href: '#live-fog-map' },
-  { label: 'Route Safety', href: '#route-safety' },
-  { label: 'Alerts', href: '#weather-alerts' },
-  { label: 'About', href: '#about' },
+  { label: 'Home', to: '/', end: true },
+  { label: 'Live Fog Map', to: '/map' },
+  { label: 'Route Safety', to: '/route-safety' },
+  { label: 'Alerts', to: '/alerts' },
+  { label: 'About', to: '/about' },
 ];
 
 export default function Navbar() {
@@ -20,14 +21,14 @@ export default function Navbar() {
   return (
     <header className="navbar-wrapper">
       <nav className="navbar container" aria-label="Primary navigation">
-        <a href="#home" className="navbar-brand" onClick={handleLinkClick}>
+        <Link to="/" className="navbar-brand" onClick={handleLinkClick}>
           <span className="brand-icon-box">
             <CloudFogIcon size={24} />
           </span>
           <span className="brand-text">
             Fog<span className="brand-accent">Guard</span>
           </span>
-        </a>
+        </Link>
 
         <button
           type="button"
@@ -41,14 +42,17 @@ export default function Navbar() {
 
         <ul className={`navbar-links ${menuOpen ? 'is-open' : ''}`}>
           {NAV_LINKS.map((link) => (
-            <li key={link.label}>
-              <a
-                href={link.href}
-                className="navbar-link"
+            <li key={link.to}>
+              <NavLink
+                to={link.to}
+                end={Boolean(link.end)}
+                className={({ isActive }) =>
+                  `navbar-link ${isActive ? 'is-active' : ''}`
+                }
                 onClick={handleLinkClick}
               >
                 {link.label}
-              </a>
+              </NavLink>
             </li>
           ))}
         </ul>

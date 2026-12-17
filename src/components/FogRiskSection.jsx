@@ -1,10 +1,37 @@
+import { Link } from 'react-router-dom';
 import { RISK_LEVELS } from '../data/sampleWeatherData';
-import { ShieldIcon } from './Icons';
+import { RouteIcon, ShieldIcon } from './Icons';
 import './FogRiskSection.css';
 
-export default function FogRiskSection({ location }) {
-  const { fogRisk, name } = location;
-  const activeLevelKey = fogRisk.level.toLowerCase();
+export default function FogRiskSection({
+  location,
+  weather,
+  isLoading = false,
+}) {
+  const hasWeather =
+    !isLoading &&
+    weather &&
+    (weather.status === 'live' || weather.status === 'sample') &&
+    weather.fogRisk;
+
+  const riskLevel = hasWeather ? weather.fogRisk : null;
+  const activeLevelKey = riskLevel ? riskLevel.toLowerCase() : 'unavailable';
+  const cityLabel = `${location.city}, ${location.state}`;
+
+  const summaryText = isLoading
+    ? `Retrieving live Open-Meteo readings for ${cityLabel}...`
+    : weather?.status === 'sample'
+      ? `Showing static sample preview for ${cityLabel} (not live Open-Meteo data).`
+      : hasWeather
+        ? `Based on live Open-Meteo visibility (${weather.visibility}) for ${cityLabel}.`
+        : weather?.errorMessage ||
+          `Live weather readings for ${cityLabel} are currently unavailable.`;
+
+  const recommendationText = isLoading
+    ? 'Checking visibility, humidity, and wind conditions...'
+    : hasWeather
+      ? weather.advisory
+      : 'FogGuard never invents weather readings. Retry fetching live data or inspect route checkpoints before travelling.';
 
   return (
     <section id="fog-risk" className="fog-risk-section">
@@ -12,18 +39,26 @@ export default function FogRiskSection({ location }) {
         <div className="fog-risk-card">
           <div className="fog-risk-header">
             <div>
-              <span className="section-eyebrow">Fog Risk Assessment</span>
+              <span className="section-eyebrow">City Fog Risk Assessment</span>
               <h2 className="section-title">
-                Current Corridor Risk: {fogRisk.level}
+                {isLoading
+                  ? `Checking Risk for ${location.city}...`
+                  : riskLevel
+                    ? `Current City Risk: ${riskLevel}`
+                    : `Fog Risk Unavailable for ${location.city}`}
               </h2>
-              <p className="section-subtitle">
-                Based on sample visibility data for <strong>{name}</strong>.
-              </p>
+              <p className="section-subtitle">{summaryText}</p>
             </div>
 
             <div className={`risk-status-pill risk-${activeLevelKey}`}>
               <ShieldIcon size={18} />
-              <span>{fogRisk.level} Risk</span>
+              <span>
+                {isLoading
+                  ? 'Checking...'
+                  : riskLevel
+                    ? `${riskLevel} Risk`
+                    : 'Data Unavailable'}
+              </span>
             </div>
           </div>
 
@@ -34,7 +69,7 @@ export default function FogRiskSection({ location }) {
             aria-label="Fog risk severity levels"
           >
             {RISK_LEVELS.map((item) => {
-              const isActive = item.level === fogRisk.level;
+              const isActive = Boolean(riskLevel) && item.level === riskLevel;
               return (
                 <div
                   key={item.level}
@@ -58,10 +93,19 @@ export default function FogRiskSection({ location }) {
             <div className="safety-advice-icon">
               <ShieldIcon size={22} />
             </div>
-            <div>
+            <div className="safety-advice-content">
               <h3 className="safety-advice-title">Safety Recommendation</h3>
-              <p className="safety-advice-summary">{fogRisk.summary}</p>
-              <p className="safety-advice-text">{fogRisk.recommendation}</p>
+              <p className="safety-advice-text">{recommendationText}</p>
+              <div className="safety-route-promo">
+                <p className="safety-route-promo-text">
+                  Weather and visibility can change along your journey. Check
+                  multiple checkpoints before travelling.
+                </p>
+                <Link to="/route-safety" className="safety-route-cta-btn">
+                  <RouteIcon size={16} />
+                  <span>Check Route Safety</span>
+                </Link>
+              </div>
             </div>
           </div>
         </div>

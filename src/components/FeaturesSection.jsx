@@ -1,6 +1,13 @@
+import { Link } from 'react-router-dom';
 import { FEATURES_DATA } from '../data/sampleWeatherData';
 import { MapIcon, RouteIcon, BellIcon } from './Icons';
 import './FeaturesSection.css';
+
+const FEATURE_ROUTES = {
+  'live-fog-map': { to: '/map', cta: 'Open Live Fog Map →' },
+  'smart-route-safety': { to: '/route-safety', cta: 'Analyze Route Safety →' },
+  'real-time-alerts': { to: '/alerts', cta: 'View Weather Alerts →' },
+};
 
 function FeatureIcon({ type }) {
   if (type === 'map') return <MapIcon size={24} />;
@@ -35,6 +42,14 @@ export default function FeaturesSection() {
 
               <h3 className="feature-title">{feature.title}</h3>
               <p className="feature-description">{feature.description}</p>
+              {FEATURE_ROUTES[feature.id] && (
+                <Link
+                  to={FEATURE_ROUTES[feature.id].to}
+                  className="feature-route-link"
+                >
+                  {FEATURE_ROUTES[feature.id].cta}
+                </Link>
+              )}
             </article>
           ))}
         </div>

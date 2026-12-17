@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { CloudFogIcon } from './Icons';
 import './Footer.css';
 
@@ -20,13 +21,35 @@ export default function Footer() {
           </p>
         </div>
 
-        {/* Contact */}
+        {/* Quick Navigation */}
         <div className="footer-col">
-          <h3 className="footer-heading">Contact</h3>
+          <h3 className="footer-heading">Navigation</h3>
           <ul className="footer-list">
-            <li>Team FogGuard — Hackathon Prototype</li>
-            <li>Email: team@fogguard-demo.example</li>
-            <li>Support Hours: Winter Safety Demo</li>
+            <li>
+              <Link to="/" className="footer-nav-link">
+                Home Dashboard
+              </Link>
+            </li>
+            <li>
+              <Link to="/map" className="footer-nav-link">
+                Live Fog Map
+              </Link>
+            </li>
+            <li>
+              <Link to="/route-safety" className="footer-nav-link">
+                Smart Route Safety
+              </Link>
+            </li>
+            <li>
+              <Link to="/alerts" className="footer-nav-link">
+                Weather Alerts
+              </Link>
+            </li>
+            <li>
+              <Link to="/about" className="footer-nav-link">
+                About FogGuard
+              </Link>
+            </li>
           </ul>
         </div>
 
