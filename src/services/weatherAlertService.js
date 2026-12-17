@@ -14,12 +14,12 @@
 import {
   ALERT_THRESHOLDS,
   evaluateVisibilityAlert,
-} from '../../backend/src/shared/fogLogic';
-import { INDIA_LOCATIONS } from '../data/indiaLocations';
+} from '../../backend/src/shared/fogLogic.js';
+import { INDIA_LOCATIONS } from '../data/indiaLocations.js';
 import {
   fetchLocationWeather,
   getWeatherSnapshot,
-} from './weatherService';
+} from './weatherService.js';
 
 export { ALERT_THRESHOLDS, evaluateVisibilityAlert };
 

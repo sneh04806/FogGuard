@@ -16,7 +16,7 @@ import {
   describeWmoWeatherCode,
   formatVisibility,
   normalizeOpenMeteoPayload,
-} from '../../backend/src/shared/fogLogic';
+} from '../../backend/src/shared/fogLogic.js';
 
 const OPEN_METEO_BASE_URL = 'https://api.open-meteo.com/v1/forecast';
 const LIVE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes

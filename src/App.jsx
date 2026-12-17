@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import WeatherDashboard from './components/WeatherDashboard';
@@ -9,6 +9,11 @@ import WeatherAlerts from './components/alerts/WeatherAlerts';
 import FeaturesSection from './components/FeaturesSection';
 import Footer from './components/Footer';
 import { SAMPLE_LOCATIONS } from './data/sampleWeatherData';
+import {
+  isBackendConfigured,
+  sanitizeCityId,
+  saveAlertCity,
+} from './services/backendApiService';
 import './App.css';
 
 export default function App() {
@@ -16,6 +21,8 @@ export default function App() {
   const [activeLocation, setActiveLocation] = useState(SAMPLE_LOCATIONS[0]);
   const [searchNotice, setSearchNotice] = useState('');
   const [activeRoute, setActiveRoute] = useState(null);
+  const [savedAlertCities, setSavedAlertCities] = useState([]);
+  const [incomingMapCity, setIncomingMapCity] = useState(null);
 
   const handleSearchSubmit = (event) => {
     event.preventDefault();
@@ -50,6 +57,63 @@ export default function App() {
     setSearchNotice(`Showing sample preview data for ${location.name}.`);
   };
 
+  const handleSaveCityFromMap = useCallback(
+    async (location) => {
+      if (!location?.coordinates) {
+        throw new Error('Selected location has no coordinates.');
+      }
+
+      const targetId = sanitizeCityId(location.cityId || location.id);
+      const targetCity = (location.city || '').toLowerCase();
+      const targetState = (location.state || '').toLowerCase();
+
+      const alreadySaved = savedAlertCities.some((item) => {
+        const itemId = item.cityId || item.id;
+        return (
+          itemId === targetId ||
+          ((item.city || '').toLowerCase() === targetCity &&
+            (item.state || '').toLowerCase() === targetState)
+        );
+      });
+
+      if (alreadySaved) {
+        return { ok: true, alreadySaved: true };
+      }
+
+      let normalizedCity = {
+        id: targetId,
+        cityId: targetId,
+        city: location.city,
+        state: location.state || 'India',
+        coordinates: location.coordinates,
+        tier: location.tier || 'city',
+        placeType: location.placeType || 'city',
+      };
+
+      let persistedToBackend = false;
+      if (isBackendConfigured()) {
+        try {
+          const res = await saveAlertCity(normalizedCity);
+          if (res?.city) {
+            normalizedCity = {
+              ...res.city,
+              id: res.city.id || res.city.cityId,
+            };
+          }
+          persistedToBackend = true;
+        } catch {
+          persistedToBackend = false;
+        }
+      }
+
+      setSavedAlertCities((prev) => [normalizedCity, ...prev]);
+      setIncomingMapCity({ city: normalizedCity, token: Date.now() });
+
+      return { ok: true, alreadySaved: false, persistedToBackend };
+    },
+    [savedAlertCities]
+  );
+
   return (
     <div className="app-shell">
       <Navbar />
@@ -75,8 +139,13 @@ export default function App() {
         <LiveFogMap
           activeRoute={activeRoute}
           onClearRoute={() => setActiveRoute(null)}
+          savedAlertCities={savedAlertCities}
+          onSaveCityToAlerts={handleSaveCityFromMap}
         />
-        <WeatherAlerts />
+        <WeatherAlerts
+          onSavedCitiesChange={setSavedAlertCities}
+          incomingMapCity={incomingMapCity}
+        />
         <FeaturesSection />
       </main>
 

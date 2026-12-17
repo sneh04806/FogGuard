@@ -479,6 +479,47 @@
   border-color: var(--ice-400);
 }
 
+.save-alert-city-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--navy-800);
+  background-color: var(--navy-800);
+  color: var(--white);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.save-alert-city-btn:hover:not(:disabled) {
+  background-color: var(--navy-900);
+  border-color: var(--navy-900);
+}
+
+.save-alert-city-btn:disabled {
+  cursor: default;
+}
+
+.save-alert-city-btn.is-saved {
+  background-color: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.save-alert-feedback {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background-color: var(--ice-50);
+  border: 1px solid var(--ice-200);
+  color: var(--navy-800);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
 .osm-place-pill {
   font-size: 0.74rem;
   font-weight: 600;

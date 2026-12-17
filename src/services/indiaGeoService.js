@@ -5,7 +5,7 @@
      so users can search for ANY Indian city, town, or locality.
 */
 
-import { INDIA_LOCATIONS } from '../data/indiaLocations';
+import { INDIA_LOCATIONS } from '../data/indiaLocations.js';
 
 const NOMINATIM_SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 

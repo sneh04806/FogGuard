@@ -1,6 +1,8 @@
 tests/
 env.local.json
 env.local.json.example
+local-server.mjs
 .aws-sam/
 samconfig.toml
 local-data/
+README*

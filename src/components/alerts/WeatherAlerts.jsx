@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  deleteAlertCity,
+  fetchAlertPreferences,
+  fetchBackendAlerts,
+  fetchSavedCities,
+  isBackendConfigured,
+  sanitizeCityId,
+  saveAlertCity,
+  saveAlertPreferences,
+} from '../../services/backendApiService';
 import { searchAllIndianLocations } from '../../services/indiaGeoService';
 import {
   ALERT_RULE_LEGEND,
+  ALERT_THRESHOLDS,
   evaluateVisibilityAlert,
   fetchCityAlertWeather,
   formatAlertTimestamp,
@@ -31,21 +42,50 @@ const FILTER_OPTIONS = [
   { id: 'clear', label: 'Clear & Watch' },
 ];
 
-export default function WeatherAlerts() {
+const DEFAULT_PREFERENCES = {
+  severeBelowMeters: ALERT_THRESHOLDS.SEVERE_BELOW_METERS,
+  warningBelowMeters: ALERT_THRESHOLDS.WARNING_BELOW_METERS,
+  defaultFilter: 'all',
+  autoRefreshEnabled: true,
+};
+
+function findMatchingCity(cities, candidate) {
+  const targetId = candidate.cityId || candidate.id;
+  const targetCity = (candidate.city || '').toLowerCase();
+  const targetState = (candidate.state || '').toLowerCase();
+
+  return cities.find((existing) => {
+    const existingId = existing.cityId || existing.id;
+    return (
+      existingId === targetId ||
+      ((existing.city || '').toLowerCase() === targetCity &&
+        (existing.state || '').toLowerCase() === targetState)
+    );
+  });
+}
+
+function buildLoadingMap(cities) {
+  const next = {};
+  for (const city of cities) {
+    next[city.id] = {
+      weather: null,
+      checkedAtIso: null,
+      isLoading: true,
+    };
+  }
+  return next;
+}
+
+export default function WeatherAlerts({
+  onSavedCitiesChange,
+  incomingMapCity = null,
+}) {
   const [monitoredCities, setMonitoredCities] = useState(() =>
     getDefaultMonitoredCities()
   );
-  const [alertsByCityId, setAlertsByCityId] = useState(() => {
-    const initial = {};
-    for (const city of getDefaultMonitoredCities()) {
-      initial[city.id] = {
-        weather: null,
-        checkedAtIso: null,
-        isLoading: true,
-      };
-    }
-    return initial;
-  });
+  const [alertsByCityId, setAlertsByCityId] = useState(() =>
+    buildLoadingMap(getDefaultMonitoredCities())
+  );
 
   const [dataMode, setDataMode] = useState('live'); // 'live' | 'sample'
   const [searchText, setSearchText] = useState('');
@@ -53,12 +93,36 @@ export default function WeatherAlerts() {
   const [searchFeedback, setSearchFeedback] = useState('');
   const [isAddingCity, setIsAddingCity] = useState(false);
 
+  const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
+  const [prefDraft, setPrefDraft] = useState(DEFAULT_PREFERENCES);
+  const [isPrefsOpen, setIsPrefsOpen] = useState(false);
+  const [isSavingPrefs, setIsSavingPrefs] = useState(false);
+  const [prefsFeedback, setPrefsFeedback] = useState('');
+
+  const [backendStatus, setBackendStatus] = useState({
+    configured: isBackendConfigured(),
+    connected: false,
+    storageBackend: null,
+    notice: '',
+  });
+
   const [activeFilter, setActiveFilter] = useState('all');
   const [isRefreshingAll, setIsRefreshingAll] = useState(false);
   const [lastBatchCheckedIso, setLastBatchCheckedIso] = useState(null);
 
   const requestTokenByCityRef = useRef({});
+  const lastProcessedMapTokenRef = useRef(null);
+  const dataModeRef = useRef(dataMode);
+  const monitoredCitiesRef = useRef(monitoredCities);
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    dataModeRef.current = dataMode;
+  }, [dataMode]);
+
+  useEffect(() => {
+    monitoredCitiesRef.current = monitoredCities;
+  }, [monitoredCities]);
 
   const quickCities = useMemo(() => getQuickAlertCities(), []);
 
@@ -98,50 +162,220 @@ export default function WeatherAlerts() {
     setLastBatchCheckedIso(result.checkedAtIso);
   }, []);
 
-  // Fetch live Open-Meteo readings for default cities on initial mount
+  useEffect(() => {
+    onSavedCitiesChange?.(monitoredCities);
+  }, [monitoredCities, onSavedCitiesChange]);
+
+  const loadBrowserBatch = useCallback(async (cities, isCancelled) => {
+    const results = await Promise.all(
+      cities.map(async (city) => {
+        const token = (requestTokenByCityRef.current[city.id] || 0) + 1;
+        requestTokenByCityRef.current[city.id] = token;
+        const res = await fetchCityAlertWeather(city);
+        return { cityId: city.id, token, ...res };
+      })
+    );
+
+    if (isCancelled() || !isMountedRef.current) return;
+
+    setAlertsByCityId((prev) => {
+      const next = { ...prev };
+      for (const item of results) {
+        if (requestTokenByCityRef.current[item.cityId] === item.token) {
+          next[item.cityId] = {
+            weather: item.weather,
+            checkedAtIso: item.checkedAtIso,
+            isLoading: false,
+          };
+        }
+      }
+      return next;
+    });
+    setLastBatchCheckedIso(new Date().toISOString());
+  }, []);
+
+  // Load saved cities & preferences from backend (if configured), then load live alerts
   useEffect(() => {
     let cancelled = false;
-    const initialCities = getDefaultMonitoredCities();
+    const isCancelled = () => cancelled;
 
-    async function fetchInitialBatch() {
-      const results = await Promise.all(
-        initialCities.map(async (city) => {
-          const token = (requestTokenByCityRef.current[city.id] || 0) + 1;
-          requestTokenByCityRef.current[city.id] = token;
-          const res = await fetchCityAlertWeather(city);
-          return { cityId: city.id, token, ...res };
-        })
-      );
+    async function hydrateFromBackendAndLoad() {
+      const defaultCities = getDefaultMonitoredCities();
 
-      if (cancelled || !isMountedRef.current) return;
+      if (!isBackendConfigured()) {
+        await loadBrowserBatch(defaultCities, isCancelled);
+        return;
+      }
 
-      setAlertsByCityId((prev) => {
-        const next = { ...prev };
-        for (const item of results) {
-          if (requestTokenByCityRef.current[item.cityId] === item.token) {
-            next[item.cityId] = {
-              weather: item.weather,
-              checkedAtIso: item.checkedAtIso,
+      try {
+        const [citiesRes, prefsRes] = await Promise.all([
+          fetchSavedCities(),
+          fetchAlertPreferences(),
+        ]);
+
+        if (cancelled || !isMountedRef.current) return;
+
+        const loadedCities = Array.isArray(citiesRes?.cities)
+          ? citiesRes.cities.map((c) => ({ ...c, id: c.id || c.cityId }))
+          : defaultCities;
+
+        const loadedPrefs = {
+          ...DEFAULT_PREFERENCES,
+          ...(prefsRes?.preferences || {}),
+        };
+
+        setMonitoredCities(loadedCities);
+        setPreferences(loadedPrefs);
+        setPrefDraft(loadedPrefs);
+        setActiveFilter(loadedPrefs.defaultFilter || 'all');
+        setBackendStatus({
+          configured: true,
+          connected: true,
+          storageBackend: citiesRes?.storageBackend || null,
+          notice: '',
+        });
+
+        if (loadedCities.length === 0) {
+          setAlertsByCityId({});
+          return;
+        }
+
+        if (loadedPrefs.autoRefreshEnabled === false) {
+          const pausedMap = {};
+          for (const city of loadedCities) {
+            pausedMap[city.id] = {
+              weather: null,
+              checkedAtIso: null,
               isLoading: false,
             };
           }
+          setAlertsByCityId(pausedMap);
+          setSearchFeedback(
+            'Auto-load is paused in your Alert Preferences. Click "Refresh Live" to fetch readings.'
+          );
+          return;
         }
-        return next;
-      });
-      setLastBatchCheckedIso(new Date().toISOString());
+
+        setAlertsByCityId(buildLoadingMap(loadedCities));
+
+        try {
+          const alertsRes = await fetchBackendAlerts();
+          if (cancelled || !isMountedRef.current) return;
+
+          const nextAlerts = {};
+          for (const entry of alertsRes?.alerts || []) {
+            const cid = entry.city?.id || entry.city?.cityId;
+            if (!cid) continue;
+            nextAlerts[cid] = {
+              weather: entry.weather,
+              checkedAtIso: entry.checkedAtIso || alertsRes.checkedAtIso,
+              isLoading: false,
+            };
+          }
+          setAlertsByCityId(nextAlerts);
+          setLastBatchCheckedIso(
+            alertsRes?.checkedAtIso || new Date().toISOString()
+          );
+        } catch {
+          // If /alerts fails, preserve loaded cities and fall back to browser Open-Meteo calls
+          if (!cancelled && isMountedRef.current) {
+            await loadBrowserBatch(loadedCities, isCancelled);
+          }
+        }
+      } catch {
+        if (cancelled || !isMountedRef.current) return;
+
+        setBackendStatus({
+          configured: true,
+          connected: false,
+          storageBackend: null,
+          notice:
+            'Local backend not reachable — running in browser-only live mode. Changes will not persist after refresh.',
+        });
+        await loadBrowserBatch(defaultCities, isCancelled);
+      }
     }
 
-    fetchInitialBatch();
+    hydrateFromBackendAndLoad();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadBrowserBatch]);
+
+  // Sync cities added via LiveFogMap -> SelectedLocationPanel ("Save to My Alert Cities")
+  useEffect(() => {
+    if (!incomingMapCity?.city) return;
+    if (lastProcessedMapTokenRef.current === incomingMapCity.token) return;
+    lastProcessedMapTokenRef.current = incomingMapCity.token;
+
+    const incoming = {
+      ...incomingMapCity.city,
+      id: incomingMapCity.city.id || incomingMapCity.city.cityId,
+    };
+
+    const currentCities = monitoredCitiesRef.current;
+    const alreadyExists = Boolean(findMatchingCity(currentCities, incoming));
+    const nextCities = alreadyExists
+      ? currentCities
+      : [incoming, ...currentCities];
+
+    if (!alreadyExists) {
+      setMonitoredCities(nextCities);
+    }
+
+    if (dataModeRef.current === 'sample') {
+      setDataMode('live');
+      setSearchFeedback('');
+      setAlertsByCityId(buildLoadingMap(nextCities));
+      loadBrowserBatch(nextCities, () => false);
+    } else {
+      loadLiveCity(incoming);
+    }
+  }, [incomingMapCity, loadBrowserBatch, loadLiveCity]);
 
   const refreshAllLive = async (citiesToRefresh = monitoredCities) => {
     setDataMode('live');
     setIsRefreshingAll(true);
     try {
+      if (isBackendConfigured() && citiesToRefresh === monitoredCities) {
+        try {
+          setAlertsByCityId(buildLoadingMap(citiesToRefresh));
+          const alertsRes = await fetchBackendAlerts({ refresh: true });
+          if (!isMountedRef.current) return;
+
+          const nextAlerts = {};
+          for (const entry of alertsRes?.alerts || []) {
+            const cid = entry.city?.id || entry.city?.cityId;
+            if (!cid) continue;
+            nextAlerts[cid] = {
+              weather: entry.weather,
+              checkedAtIso: entry.checkedAtIso || alertsRes.checkedAtIso,
+              isLoading: false,
+            };
+          }
+          setAlertsByCityId(nextAlerts);
+          setLastBatchCheckedIso(
+            alertsRes?.checkedAtIso || new Date().toISOString()
+          );
+          setBackendStatus((prev) => ({
+            ...prev,
+            connected: true,
+            storageBackend: alertsRes?.storageBackend || prev.storageBackend,
+            notice: '',
+          }));
+          return;
+        } catch {
+          if (!isMountedRef.current) return;
+          setBackendStatus((prev) => ({
+            ...prev,
+            connected: false,
+            notice:
+              'Local backend unavailable — refreshed live Open-Meteo readings directly in browser.',
+          }));
+        }
+      }
+
       await Promise.all(
         citiesToRefresh.map((city) => loadLiveCity(city, { forceRefresh: true }))
       );
@@ -180,26 +414,39 @@ export default function WeatherAlerts() {
 
   const addAndMonitorCity = async (cityObj) => {
     setSearchFeedback('');
-    const alreadyExists = monitoredCities.some(
-      (existing) =>
-        existing.id === cityObj.id ||
-        (existing.city.toLowerCase() === cityObj.city.toLowerCase() &&
-          existing.state.toLowerCase() === cityObj.state.toLowerCase())
-    );
-
-    const targetCity = alreadyExists
-      ? monitoredCities.find(
-          (existing) =>
-            existing.id === cityObj.id ||
-            (existing.city.toLowerCase() === cityObj.city.toLowerCase() &&
-              existing.state.toLowerCase() === cityObj.state.toLowerCase())
-        )
-      : cityObj;
+    const matched = findMatchingCity(monitoredCities, cityObj);
+    const alreadyExists = Boolean(matched);
+    const normalizedId = sanitizeCityId(cityObj.id || cityObj.cityId);
+    const normalizedCity = {
+      ...cityObj,
+      id: normalizedId,
+      cityId: normalizedId,
+    };
+    const targetCity = matched || normalizedCity;
 
     let nextCities = monitoredCities;
     if (!alreadyExists) {
-      nextCities = [cityObj, ...monitoredCities];
+      nextCities = [normalizedCity, ...monitoredCities];
       setMonitoredCities(nextCities);
+
+      if (isBackendConfigured()) {
+        try {
+          await saveAlertCity(normalizedCity);
+          if (isMountedRef.current) {
+            setBackendStatus((prev) => ({
+              ...prev,
+              connected: true,
+              notice: '',
+            }));
+          }
+        } catch {
+          if (isMountedRef.current) {
+            setSearchFeedback(
+              `Added ${normalizedCity.city} for this session (backend unavailable — will not persist after refresh).`
+            );
+          }
+        }
+      }
     }
 
     if (dataMode === 'sample') {
@@ -259,13 +506,92 @@ export default function WeatherAlerts() {
     await addAndMonitorCity(city);
   };
 
-  const handleRemoveCity = (cityId) => {
+  const handleRemoveCity = async (cityId) => {
     setMonitoredCities((prev) => prev.filter((city) => city.id !== cityId));
     setAlertsByCityId((prev) => {
       const next = { ...prev };
       delete next[cityId];
       return next;
     });
+
+    if (isBackendConfigured()) {
+      try {
+        await deleteAlertCity(cityId);
+      } catch (error) {
+        if (error.status !== 404 && isMountedRef.current) {
+          setSearchFeedback(
+            'Removed from view for this session (could not sync deletion with backend).'
+          );
+        }
+      }
+    }
+  };
+
+  const applyAndSavePreferences = async (nextPrefsInput) => {
+    setPrefsFeedback('');
+    const severe = Number(nextPrefsInput.severeBelowMeters);
+    const warning = Number(nextPrefsInput.warningBelowMeters);
+
+    if (!Number.isFinite(severe) || severe < 50 || severe > 5000) {
+      setPrefsFeedback('Severe threshold must be between 50 m and 5,000 m.');
+      return;
+    }
+    if (!Number.isFinite(warning) || warning < 100 || warning > 10000) {
+      setPrefsFeedback('Warning threshold must be between 100 m and 10,000 m.');
+      return;
+    }
+    if (warning <= severe) {
+      setPrefsFeedback(
+        'Fog Warning threshold must be greater than Severe Fog threshold.'
+      );
+      return;
+    }
+
+    const normalized = {
+      severeBelowMeters: Math.round(severe),
+      warningBelowMeters: Math.round(warning),
+      defaultFilter: nextPrefsInput.defaultFilter || 'all',
+      autoRefreshEnabled: Boolean(nextPrefsInput.autoRefreshEnabled),
+    };
+
+    setPreferences(normalized);
+    setPrefDraft(normalized);
+    setActiveFilter(normalized.defaultFilter);
+
+    if (!isBackendConfigured()) {
+      setPrefsFeedback('Applied preferences for this session.');
+      return;
+    }
+
+    setIsSavingPrefs(true);
+    try {
+      const res = await saveAlertPreferences(normalized);
+      if (!isMountedRef.current) return;
+      const saved = { ...normalized, ...(res?.preferences || {}) };
+      setPreferences(saved);
+      setPrefDraft(saved);
+      setBackendStatus((prev) => ({ ...prev, connected: true, notice: '' }));
+      setPrefsFeedback('Alert preferences saved and applied.');
+    } catch {
+      if (isMountedRef.current) {
+        setPrefsFeedback(
+          'Applied preferences for this session (backend unavailable for persistence).'
+        );
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsSavingPrefs(false);
+      }
+    }
+  };
+
+  const handlePreferencesSubmit = async (event) => {
+    event.preventDefault();
+    await applyAndSavePreferences(prefDraft);
+  };
+
+  const handleResetPreferences = async () => {
+    await applyAndSavePreferences(DEFAULT_PREFERENCES);
   };
 
   const handlePreviewSingleSample = (city) => {
@@ -291,6 +617,10 @@ export default function WeatherAlerts() {
         };
         const evaluation = evaluateVisibilityAlert(record.weather, {
           isLoading: record.isLoading,
+          thresholds: {
+            severeBelowMeters: preferences.severeBelowMeters,
+            warningBelowMeters: preferences.warningBelowMeters,
+          },
         });
         return {
           city,
@@ -299,7 +629,32 @@ export default function WeatherAlerts() {
         };
       })
       .sort((a, b) => b.evaluation.rank - a.evaluation.rank);
-  }, [monitoredCities, alertsByCityId]);
+  }, [monitoredCities, alertsByCityId, preferences]);
+
+  const activeLegendItems = useMemo(() => {
+    const severeStr = `${preferences.severeBelowMeters.toLocaleString('en-US')} m`;
+    const warningMaxStr = `${(preferences.warningBelowMeters - 1).toLocaleString('en-US')} m`;
+    const warningStr = `${preferences.warningBelowMeters.toLocaleString('en-US')} m`;
+
+    return ALERT_RULE_LEGEND.map((item) => {
+      if (item.id === 'severe') {
+        return { ...item, rule: `Visibility < ${severeStr}` };
+      }
+      if (item.id === 'warning') {
+        return { ...item, rule: `Visibility ${severeStr} – ${warningMaxStr}` };
+      }
+      if (item.id === 'caution') {
+        return {
+          ...item,
+          rule: `>= ${warningStr} with mist risk or missing visibility`,
+        };
+      }
+      if (item.id === 'clear') {
+        return { ...item, rule: `Visibility >= ${warningStr} (Low risk)` };
+      }
+      return item;
+    });
+  }, [preferences]);
 
   const counts = useMemo(() => {
     const summary = {
@@ -407,7 +762,7 @@ export default function WeatherAlerts() {
           {/* Prototype Alert Threshold Legend */}
           <div className="alerts-rules-strip" role="region" aria-label="Prototype alert thresholds">
             <div className="alerts-rules-grid">
-              {ALERT_RULE_LEGEND.map((item) => (
+              {activeLegendItems.map((item) => (
                 <div
                   key={item.id}
                   className={`alert-rule-chip is-${item.tone}`}
@@ -423,12 +778,21 @@ export default function WeatherAlerts() {
             <p className="alerts-prototype-note">
               <ShieldIcon size={15} />
               <span>
-                Prototype alert rules only (&lt; 300 m severe, &lt; 1,000 m fog
-                warning, &gt;= 1,000 m no visibility-based alert) — not certified
-                road-safety standards.
+                Prototype alert rules only (&lt;{' '}
+                {preferences.severeBelowMeters.toLocaleString('en-US')} m severe,
+                &lt; {preferences.warningBelowMeters.toLocaleString('en-US')} m
+                fog warning, &gt;={' '}
+                {preferences.warningBelowMeters.toLocaleString('en-US')} m no
+                visibility-based alert) — not certified road-safety standards.
               </span>
             </p>
           </div>
+
+          {backendStatus.notice && (
+            <p className="alerts-backend-notice" role="status">
+              {backendStatus.notice}
+            </p>
+          )}
 
           {/* Search & Actions Bar */}
           <form className="alerts-controls-form" onSubmit={handleSearchSubmit}>
@@ -483,6 +847,20 @@ export default function WeatherAlerts() {
                     ? 'Switch to Live Weather'
                     : 'Preview Sample Data'}
                 </button>
+
+                <button
+                  type="button"
+                  className={`alerts-prefs-toggle-btn ${
+                    isPrefsOpen ? 'is-active' : ''
+                  }`}
+                  onClick={() => {
+                    setPrefsFeedback('');
+                    setIsPrefsOpen((prev) => !prev);
+                  }}
+                  aria-expanded={isPrefsOpen}
+                >
+                  {isPrefsOpen ? 'Hide Preferences' : 'Alert Preferences'}
+                </button>
               </div>
             </div>
 
@@ -518,6 +896,128 @@ export default function WeatherAlerts() {
               </div>
             </div>
           </form>
+
+          {isPrefsOpen && (
+            <form
+              className="alerts-prefs-panel"
+              onSubmit={handlePreferencesSubmit}
+              aria-label="Alert preferences"
+            >
+              <div className="alerts-prefs-header">
+                <div>
+                  <h3 className="alerts-prefs-title">
+                    Alert Threshold &amp; Monitor Preferences
+                  </h3>
+                  <p className="alerts-prefs-subtitle">
+                    Customize visibility warning thresholds and default dashboard
+                    behavior. Saved per browser profile.
+                  </p>
+                </div>
+                {backendStatus.connected && (
+                  <span className="alerts-prefs-sync-pill">
+                    Synced with Backend (
+                    {backendStatus.storageBackend === 'dynamodb'
+                      ? 'DynamoDB'
+                      : 'Local Dev Store'}
+                    )
+                  </span>
+                )}
+              </div>
+
+              <div className="alerts-prefs-grid">
+                <label className="alerts-pref-field">
+                  <span>Severe Fog Below (m)</span>
+                  <input
+                    type="number"
+                    min="50"
+                    max="5000"
+                    step="50"
+                    value={prefDraft.severeBelowMeters}
+                    onChange={(e) =>
+                      setPrefDraft((prev) => ({
+                        ...prev,
+                        severeBelowMeters: e.target.value,
+                      }))
+                    }
+                  />
+                </label>
+
+                <label className="alerts-pref-field">
+                  <span>Fog Warning Below (m)</span>
+                  <input
+                    type="number"
+                    min="100"
+                    max="10000"
+                    step="50"
+                    value={prefDraft.warningBelowMeters}
+                    onChange={(e) =>
+                      setPrefDraft((prev) => ({
+                        ...prev,
+                        warningBelowMeters: e.target.value,
+                      }))
+                    }
+                  />
+                </label>
+
+                <label className="alerts-pref-field">
+                  <span>Default Filter Tab</span>
+                  <select
+                    value={prefDraft.defaultFilter}
+                    onChange={(e) =>
+                      setPrefDraft((prev) => ({
+                        ...prev,
+                        defaultFilter: e.target.value,
+                      }))
+                    }
+                  >
+                    {FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="alerts-pref-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefDraft.autoRefreshEnabled)}
+                    onChange={(e) =>
+                      setPrefDraft((prev) => ({
+                        ...prev,
+                        autoRefreshEnabled: e.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Auto-load live alerts on page open</span>
+                </label>
+              </div>
+
+              <div className="alerts-prefs-actions">
+                <button
+                  type="submit"
+                  className="alerts-primary-btn"
+                  disabled={isSavingPrefs}
+                >
+                  {isSavingPrefs ? 'Saving...' : 'Save Preferences'}
+                </button>
+                <button
+                  type="button"
+                  className="alerts-sample-toggle-btn"
+                  onClick={handleResetPreferences}
+                  disabled={isSavingPrefs}
+                >
+                  Reset Defaults
+                </button>
+              </div>
+
+              {prefsFeedback && (
+                <p className="alerts-feedback-banner" role="status">
+                  {prefsFeedback}
+                </p>
+              )}
+            </form>
+          )}
 
           {/* Summary Counts & Filter Tabs */}
           <div className="alerts-toolbar">

@@ -36,7 +36,12 @@ function getZoomTierDescription(zoom) {
   Scalable India-wide Live Fog Map powered by React Leaflet, OpenStreetMap,
   spatial marker clustering, nationwide location search, and Open-Meteo API.
 */
-export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
+export default function LiveFogMap({
+  activeRoute = null,
+  onClearRoute,
+  savedAlertCities = [],
+  onSaveCityToAlerts,
+}) {
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [isSearchingOsm, setIsSearchingOsm] = useState(false);
@@ -66,6 +71,8 @@ export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
   );
 
   const [activeRoutePoint, setActiveRoutePoint] = useState(null);
+  const [isSavingAlertCity, setIsSavingAlertCity] = useState(false);
+  const [saveAlertFeedback, setSaveAlertFeedback] = useState('');
 
   const searchAbortRef = useRef(null);
   const skipNextSuggestRef = useRef(false);
@@ -160,6 +167,7 @@ export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
       setSuggestions([]);
       setSearchQuery(`${location.city}, ${location.state}`);
       setSelectedLocation(location);
+      setSaveAlertFeedback('');
 
       if (location.isOsmSearchResult) {
         setCustomLocations((prev) =>
@@ -251,6 +259,7 @@ export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
     setSelectedLocation(null);
     setSelectedWeather(null);
     setActiveRoutePoint(null);
+    setSaveAlertFeedback('');
     setIsLoadingWeather(false);
     setSearchQuery('');
     setSuggestions([]);
@@ -278,6 +287,60 @@ export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
       );
     },
     [viewport.zoom]
+  );
+
+  const isSavableLocation = useMemo(() => {
+    if (!selectedLocation) return false;
+    const isRouteCheckpoint =
+      selectedLocation.placeType === 'route checkpoint' ||
+      String(selectedLocation.id || '').startsWith('route-cp-');
+    return !isRouteCheckpoint;
+  }, [selectedLocation]);
+  const isSelectedLocationSaved = useMemo(() => {
+    if (!selectedLocation) return false;
+    const selId = selectedLocation.cityId || selectedLocation.id;
+    const selCity = (selectedLocation.city || '').toLowerCase();
+    const selState = (selectedLocation.state || '').toLowerCase();
+
+    return savedAlertCities.some((item) => {
+      const itemId = item.cityId || item.id;
+      return (
+        itemId === selId ||
+        ((item.city || '').toLowerCase() === selCity &&
+          (item.state || '').toLowerCase() === selState)
+      );
+    });
+  }, [selectedLocation, savedAlertCities]);
+
+  const handleSaveToAlerts = useCallback(
+    async (location) => {
+      if (!onSaveCityToAlerts || !location) return;
+      setIsSavingAlertCity(true);
+      setSaveAlertFeedback('');
+      try {
+        const result = await onSaveCityToAlerts(location);
+        if (result?.alreadySaved) {
+          setSaveAlertFeedback(
+            `${location.city} is already in your monitored alert cities.`
+          );
+        } else if (result?.persistedToBackend === false) {
+          setSaveAlertFeedback(
+            `Added ${location.city} to Alert Monitor for this session (backend unavailable for persistence).`
+          );
+        } else {
+          setSaveAlertFeedback(
+            `Saved ${location.city} to My Alert Cities.`
+          );
+        }
+      } catch {
+        setSaveAlertFeedback(
+          `Could not save ${location.city} right now. Please try again.`
+        );
+      } finally {
+        setIsSavingAlertCity(false);
+      }
+    },
+    [onSaveCityToAlerts]
   );
 
   // Compute visible markers -> prefer live Open-Meteo data if fetched, else sample/unavailable -> cluster
@@ -531,6 +594,7 @@ export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
                         setActiveRoutePoint(pt);
                         setSelectedLocation(pt);
                         setSelectedWeather(liveWeatherById[pt.id] || pt.weather);
+                        setSaveAlertFeedback('');
                       }}
                     />
                   );
@@ -547,6 +611,14 @@ export default function LiveFogMap({ activeRoute = null, onClearRoute }) {
             weather={selectedWeather}
             isLoadingWeather={isLoadingWeather}
             onRetryWeather={handleRetryWeather}
+            isSavedAlertCity={isSelectedLocationSaved}
+            isSavingAlertCity={isSavingAlertCity}
+            saveAlertFeedback={saveAlertFeedback}
+            onSaveToAlerts={
+              onSaveCityToAlerts && isSavableLocation
+                ? handleSaveToAlerts
+                : undefined
+            }
           />
         </div>
       </div>

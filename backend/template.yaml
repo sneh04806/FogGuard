@@ -7,10 +7,14 @@ Parameters:
     Type: String
     Default: http://localhost:5173
     Description: Allowed frontend origin for CORS
+  DynamoDBTableName:
+    Type: String
+    Default: FogGuardUserData
+    Description: Name of the DynamoDB table storing saved cities and alert preferences
 
 Globals:
   Function:
-    Runtime: nodejs20.x
+    Runtime: nodejs22.x
     Timeout: 15
     MemorySize: 256
     Architectures:
@@ -19,6 +23,7 @@ Globals:
       Variables:
         TABLE_NAME: !Ref FogGuardUserDataTable
         DYNAMODB_ENDPOINT: ''
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
 
 Resources:
   FogGuardHttpApi:
@@ -42,7 +47,7 @@ Resources:
   FogGuardUserDataTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: FogGuardUserData
+      TableName: !Ref DynamoDBTableName
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: PK

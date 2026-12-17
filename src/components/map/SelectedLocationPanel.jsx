@@ -2,7 +2,7 @@ import {
   FOG_RISK_COLORS,
   UNAVAILABLE_MARKER_STYLE,
 } from '../../data/sampleFogMapData';
-import { ShieldIcon, MapIcon } from '../Icons';
+import { BellIcon, ShieldIcon, MapIcon } from '../Icons';
 
 /*
   Displays live Open-Meteo weather readings (or sample/error/loading state)
@@ -13,6 +13,10 @@ export default function SelectedLocationPanel({
   weather,
   isLoadingWeather,
   onRetryWeather,
+  isSavedAlertCity = false,
+  isSavingAlertCity = false,
+  saveAlertFeedback = '',
+  onSaveToAlerts,
 }) {
   if (!location) {
     return (
@@ -84,6 +88,25 @@ export default function SelectedLocationPanel({
         </div>
 
         <div className="selected-panel-actions">
+          {onSaveToAlerts && (
+            <button
+              type="button"
+              className={`save-alert-city-btn ${
+                isSavedAlertCity ? 'is-saved' : ''
+              }`}
+              onClick={() => onSaveToAlerts(location)}
+              disabled={isSavedAlertCity || isSavingAlertCity}
+            >
+              <BellIcon size={14} />
+              <span>
+                {isSavingAlertCity
+                  ? 'Saving...'
+                  : isSavedAlertCity
+                  ? '✓ Saved in Alert Cities'
+                  : 'Save to My Alert Cities'}
+              </span>
+            </button>
+          )}
           {weather?.isLive && !isLoadingWeather && (
             <button
               type="button"
@@ -113,6 +136,12 @@ export default function SelectedLocationPanel({
           </div>
         </div>
       </div>
+
+      {saveAlertFeedback && (
+        <p className="save-alert-feedback" role="status">
+          {saveAlertFeedback}
+        </p>
+      )}
 
       {isLoadingWeather ? (
         <div className="selected-loading-box" role="status">

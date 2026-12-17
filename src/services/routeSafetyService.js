@@ -6,7 +6,7 @@
   - Never fabricates weather data or claims a route is safe when data is missing.
 */
 
-import { fetchLocationWeather, formatVisibility } from './weatherService';
+import { fetchLocationWeather, formatVisibility } from './weatherService.js';
 
 const OSRM_ROUTE_URL = 'https://router.project-osrm.org/route/v1/driving';
 

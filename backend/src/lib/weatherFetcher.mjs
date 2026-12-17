@@ -8,6 +8,7 @@ import { normalizeOpenMeteoPayload } from '../shared/fogLogic.js';
 
 const OPEN_METEO_BASE_URL = 'https://api.open-meteo.com/v1/forecast';
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes (warm Lambda container cache)
+const MAX_CACHE_ENTRIES = 200;
 
 const weatherCache = new Map();
 
@@ -66,6 +67,13 @@ export async function fetchWeatherForCoordinates(
 
     const payload = await response.json();
     const liveRecord = normalizeOpenMeteoPayload(payload);
+
+    if (weatherCache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = weatherCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        weatherCache.delete(oldestKey);
+      }
+    }
 
     weatherCache.set(cacheKey, {
       cachedAtMs: Date.now(),

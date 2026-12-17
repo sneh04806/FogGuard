@@ -34,9 +34,9 @@ export default function Footer() {
         <div className="footer-col">
           <h3 className="footer-heading">Project Information</h3>
           <ul className="footer-list">
-            <li>Built for the AWS Hackathon</li>
-            <li>Frontend: React + Vite (UI Preview)</li>
-            <li>Data Mode: Sample demonstration data only</li>
+            <li>Winter Hacks 2026 • AWS Serverless Prototype</li>
+            <li>Frontend: React + Vite + Leaflet</li>
+            <li>Data: Live Open-Meteo &amp; OSRM (with Sample Previews)</li>
           </ul>
         </div>
       </div>
@@ -44,7 +44,7 @@ export default function Footer() {
       <div className="footer-bottom">
         <div className="container footer-bottom-inner">
           <p>FogGuard — Smart Winter Fog &amp; Road Safety</p>
-          <p>Sample data displayed for UI demonstration purposes</p>
+          <p>Live Open-Meteo &amp; OSRM integration with labeled sample previews</p>
         </div>
       </div>
     </footer>

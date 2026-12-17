@@ -58,7 +58,7 @@ export function createAlertsHandler({
 
     let cities;
     let preferences;
-    let seededDefaultsReadOnly = false;
+    let seededDefaultsReadOnly;
 
     try {
       const result = await store.readCitiesAndPreferences(clientId);

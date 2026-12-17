@@ -25,7 +25,7 @@ function slugifyPart(value) {
 
 export function validateCityId(rawCityId) {
   if (typeof rawCityId !== 'string') return null;
-  let decoded = rawCityId;
+  let decoded;
   try {
     decoded = decodeURIComponent(rawCityId);
   } catch {

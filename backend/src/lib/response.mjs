@@ -6,7 +6,7 @@
 
 const DEFAULT_HEADERS = {
   'Content-Type': 'application/json',
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': process.env.ALLOWED_ORIGIN || '*',
   'Access-Control-Allow-Headers': 'Content-Type,X-FogGuard-Client-Id',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
 };
@@ -17,7 +17,10 @@ export function jsonResponse(statusCode, body) {
   return {
     statusCode,
     headers: DEFAULT_HEADERS,
-    body: JSON.stringify(body),
+    body:
+      statusCode === 204 || body === undefined || body === null
+        ? ''
+        : JSON.stringify(body),
   };
 }
 
