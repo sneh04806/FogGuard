@@ -1,0 +1,93 @@
+/*
+  OpenStreetMap-compatible geographic index of Indian cities and towns.
+  NOTE: This file contains GEOGRAPHIC DATA ONLY (names, states, coordinates,
+  and zoom tiers). No weather readings are stored or generated here.
+
+  Zoom Tiers:
+  - 'major': Major metros & state capitals shown at initial India zoom (<= 5)
+  - 'city':  Regional cities revealed as users zoom in (>= 6)
+  - 'town':  Smaller towns & highway localities revealed at closer zoom (>= 8)
+*/
+
+export const INDIA_LOCATIONS = [
+  // --- TIER 1: MAJOR CITIES (Initial India View) ---
+  { id: 'delhi', city: 'Delhi', state: 'NCT Delhi', coordinates: [28.6139, 77.209], tier: 'major', placeType: 'city' },
+  { id: 'mumbai', city: 'Mumbai', state: 'Maharashtra', coordinates: [19.076, 72.8777], tier: 'major', placeType: 'city' },
+  { id: 'bengaluru', city: 'Bengaluru', state: 'Karnataka', coordinates: [12.9716, 77.5946], tier: 'major', placeType: 'city' },
+  { id: 'kolkata', city: 'Kolkata', state: 'West Bengal', coordinates: [22.5726, 88.3639], tier: 'major', placeType: 'city' },
+  { id: 'chennai', city: 'Chennai', state: 'Tamil Nadu', coordinates: [13.0827, 80.2707], tier: 'major', placeType: 'city' },
+  { id: 'hyderabad', city: 'Hyderabad', state: 'Telangana', coordinates: [17.385, 78.4867], tier: 'major', placeType: 'city' },
+  { id: 'ahmedabad', city: 'Ahmedabad', state: 'Gujarat', coordinates: [23.0225, 72.5714], tier: 'major', placeType: 'city' },
+  { id: 'pune', city: 'Pune', state: 'Maharashtra', coordinates: [18.5204, 73.8567], tier: 'major', placeType: 'city' },
+  { id: 'jaipur', city: 'Jaipur', state: 'Rajasthan', coordinates: [26.9124, 75.7873], tier: 'major', placeType: 'city' },
+  { id: 'lucknow', city: 'Lucknow', state: 'Uttar Pradesh', coordinates: [26.8467, 80.9462], tier: 'major', placeType: 'city' },
+  { id: 'chandigarh', city: 'Chandigarh', state: 'Chandigarh', coordinates: [30.7333, 76.7794], tier: 'major', placeType: 'city' },
+  { id: 'bhopal', city: 'Bhopal', state: 'Madhya Pradesh', coordinates: [23.2599, 77.4126], tier: 'major', placeType: 'city' },
+  { id: 'patna', city: 'Patna', state: 'Bihar', coordinates: [25.5941, 85.1376], tier: 'major', placeType: 'city' },
+  { id: 'guwahati', city: 'Guwahati', state: 'Assam', coordinates: [26.1445, 91.7362], tier: 'major', placeType: 'city' },
+  { id: 'bhubaneswar', city: 'Bhubaneswar', state: 'Odisha', coordinates: [20.2961, 85.8245], tier: 'major', placeType: 'city' },
+  { id: 'thiruvananthapuram', city: 'Thiruvananthapuram', state: 'Kerala', coordinates: [8.5241, 76.9366], tier: 'major', placeType: 'city' },
+  { id: 'srinagar', city: 'Srinagar', state: 'Jammu & Kashmir', coordinates: [34.0837, 74.7973], tier: 'major', placeType: 'city' },
+  { id: 'ranchi', city: 'Ranchi', state: 'Jharkhand', coordinates: [23.3441, 85.3096], tier: 'major', placeType: 'city' },
+  { id: 'raipur', city: 'Raipur', state: 'Chhattisgarh', coordinates: [21.2514, 81.6296], tier: 'major', placeType: 'city' },
+  { id: 'shimla', city: 'Shimla', state: 'Himachal Pradesh', coordinates: [31.1048, 77.1734], tier: 'major', placeType: 'city' },
+  { id: 'dehradun', city: 'Dehradun', state: 'Uttarakhand', coordinates: [30.3165, 78.0322], tier: 'major', placeType: 'city' },
+
+  // --- TIER 2: REGIONAL CITIES (Zoom >= 6) ---
+  { id: 'kanpur', city: 'Kanpur', state: 'Uttar Pradesh', coordinates: [26.4499, 80.3319], tier: 'city', placeType: 'city' },
+  { id: 'agra', city: 'Agra', state: 'Uttar Pradesh', coordinates: [27.1767, 78.0081], tier: 'city', placeType: 'city' },
+  { id: 'varanasi', city: 'Varanasi', state: 'Uttar Pradesh', coordinates: [25.3176, 82.9739], tier: 'city', placeType: 'city' },
+  { id: 'prayagraj', city: 'Prayagraj', state: 'Uttar Pradesh', coordinates: [25.4358, 81.8463], tier: 'city', placeType: 'city' },
+  { id: 'meerut', city: 'Meerut', state: 'Uttar Pradesh', coordinates: [28.9845, 77.7064], tier: 'city', placeType: 'city' },
+  { id: 'bareilly', city: 'Bareilly', state: 'Uttar Pradesh', coordinates: [28.367, 79.4304], tier: 'city', placeType: 'city' },
+  { id: 'amritsar', city: 'Amritsar', state: 'Punjab', coordinates: [31.634, 74.8723], tier: 'city', placeType: 'city' },
+  { id: 'ludhiana', city: 'Ludhiana', state: 'Punjab', coordinates: [30.901, 75.8573], tier: 'city', placeType: 'city' },
+  { id: 'jalandhar', city: 'Jalandhar', state: 'Punjab', coordinates: [31.326, 75.5762], tier: 'city', placeType: 'city' },
+  { id: 'jammu', city: 'Jammu', state: 'Jammu & Kashmir', coordinates: [32.7266, 74.857], tier: 'city', placeType: 'city' },
+  { id: 'jodhpur', city: 'Jodhpur', state: 'Rajasthan', coordinates: [26.2389, 73.0243], tier: 'city', placeType: 'city' },
+  { id: 'udaipur', city: 'Udaipur', state: 'Rajasthan', coordinates: [24.5854, 73.7125], tier: 'city', placeType: 'city' },
+  { id: 'kota', city: 'Kota', state: 'Rajasthan', coordinates: [25.2138, 75.8648], tier: 'city', placeType: 'city' },
+  { id: 'surat', city: 'Surat', state: 'Gujarat', coordinates: [21.1702, 72.8311], tier: 'city', placeType: 'city' },
+  { id: 'vadodara', city: 'Vadodara', state: 'Gujarat', coordinates: [22.3072, 73.1812], tier: 'city', placeType: 'city' },
+  { id: 'rajkot', city: 'Rajkot', state: 'Gujarat', coordinates: [22.3039, 70.8022], tier: 'city', placeType: 'city' },
+  { id: 'indore', city: 'Indore', state: 'Madhya Pradesh', coordinates: [22.7196, 75.8577], tier: 'city', placeType: 'city' },
+  { id: 'gwalior', city: 'Gwalior', state: 'Madhya Pradesh', coordinates: [26.2183, 78.1828], tier: 'city', placeType: 'city' },
+  { id: 'jabalpur', city: 'Jabalpur', state: 'Madhya Pradesh', coordinates: [23.1815, 79.9864], tier: 'city', placeType: 'city' },
+  { id: 'nagpur', city: 'Nagpur', state: 'Maharashtra', coordinates: [21.1458, 79.0882], tier: 'city', placeType: 'city' },
+  { id: 'nashik', city: 'Nashik', state: 'Maharashtra', coordinates: [19.9975, 73.7898], tier: 'city', placeType: 'city' },
+  { id: 'visakhapatnam', city: 'Visakhapatnam', state: 'Andhra Pradesh', coordinates: [17.6868, 83.2185], tier: 'city', placeType: 'city' },
+  { id: 'vijayawada', city: 'Vijayawada', state: 'Andhra Pradesh', coordinates: [16.5062, 80.648], tier: 'city', placeType: 'city' },
+  { id: 'kochi', city: 'Kochi', state: 'Kerala', coordinates: [9.9312, 76.2673], tier: 'city', placeType: 'city' },
+  { id: 'coimbatore', city: 'Coimbatore', state: 'Tamil Nadu', coordinates: [11.0168, 76.9558], tier: 'city', placeType: 'city' },
+  { id: 'madurai', city: 'Madurai', state: 'Tamil Nadu', coordinates: [9.9252, 78.1198], tier: 'city', placeType: 'city' },
+  { id: 'mysuru', city: 'Mysuru', state: 'Karnataka', coordinates: [12.2958, 76.6394], tier: 'city', placeType: 'city' },
+  { id: 'siliguri', city: 'Siliguri', state: 'West Bengal', coordinates: [26.7271, 88.3953], tier: 'city', placeType: 'city' },
+  { id: 'dhanbad', city: 'Dhanbad', state: 'Jharkhand', coordinates: [23.7957, 86.4304], tier: 'city', placeType: 'city' },
+  { id: 'gaya', city: 'Gaya', state: 'Bihar', coordinates: [24.7914, 85.0002], tier: 'city', placeType: 'city' },
+
+  // --- TIER 3: TOWNS & LOCALITIES (Zoom >= 8) ---
+  { id: 'noida', city: 'Noida', state: 'Uttar Pradesh', coordinates: [28.5355, 77.391], tier: 'town', placeType: 'town' },
+  { id: 'greater-noida', city: 'Greater Noida', state: 'Uttar Pradesh', coordinates: [28.4744, 77.504], tier: 'town', placeType: 'town' },
+  { id: 'ghaziabad', city: 'Ghaziabad', state: 'Uttar Pradesh', coordinates: [28.6692, 77.4538], tier: 'town', placeType: 'town' },
+  { id: 'gurugram', city: 'Gurugram', state: 'Haryana', coordinates: [28.4595, 77.0266], tier: 'town', placeType: 'town' },
+  { id: 'faridabad', city: 'Faridabad', state: 'Haryana', coordinates: [28.4089, 77.3178], tier: 'town', placeType: 'town' },
+  { id: 'panipat', city: 'Panipat', state: 'Haryana', coordinates: [29.3909, 76.9635], tier: 'town', placeType: 'town' },
+  { id: 'karnal', city: 'Karnal', state: 'Haryana', coordinates: [29.6857, 76.9905], tier: 'town', placeType: 'town' },
+  { id: 'ambala', city: 'Ambala', state: 'Haryana', coordinates: [30.3782, 76.7767], tier: 'town', placeType: 'town' },
+  { id: 'panchkula', city: 'Panchkula', state: 'Haryana', coordinates: [30.6942, 76.8606], tier: 'town', placeType: 'town' },
+  { id: 'mohali', city: 'Mohali', state: 'Punjab', coordinates: [30.7046, 76.7179], tier: 'town', placeType: 'town' },
+  { id: 'patiala', city: 'Patiala', state: 'Punjab', coordinates: [30.3398, 76.3869], tier: 'town', placeType: 'town' },
+  { id: 'mathura', city: 'Mathura', state: 'Uttar Pradesh', coordinates: [27.4924, 77.6737], tier: 'town', placeType: 'town' },
+  { id: 'aligarh', city: 'Aligarh', state: 'Uttar Pradesh', coordinates: [27.8974, 78.088], tier: 'town', placeType: 'town' },
+  { id: 'firozabad', city: 'Firozabad', state: 'Uttar Pradesh', coordinates: [27.1591, 78.3957], tier: 'town', placeType: 'town' },
+  { id: 'unnao', city: 'Unnao', state: 'Uttar Pradesh', coordinates: [26.5393, 80.4878], tier: 'town', placeType: 'town' },
+  { id: 'barabanki', city: 'Barabanki', state: 'Uttar Pradesh', coordinates: [26.9261, 81.1966], tier: 'town', placeType: 'town' },
+  { id: 'sitapur', city: 'Sitapur', state: 'Uttar Pradesh', coordinates: [27.5619, 80.6824], tier: 'town', placeType: 'town' },
+  { id: 'raebareli', city: 'Raebareli', state: 'Uttar Pradesh', coordinates: [26.2345, 81.2409], tier: 'town', placeType: 'town' },
+  { id: 'haridwar', city: 'Haridwar', state: 'Uttarakhand', coordinates: [29.9457, 78.1642], tier: 'town', placeType: 'town' },
+  { id: 'roorkee', city: 'Roorkee', state: 'Uttarakhand', coordinates: [29.8543, 77.888], tier: 'town', placeType: 'town' },
+  { id: 'ajmer', city: 'Ajmer', state: 'Rajasthan', coordinates: [26.4499, 74.6399], tier: 'town', placeType: 'town' },
+  { id: 'alwar', city: 'Alwar', state: 'Rajasthan', coordinates: [27.553, 76.6346], tier: 'town', placeType: 'town' },
+  { id: 'bhiwadi', city: 'Bhiwadi', state: 'Rajasthan', coordinates: [28.2099, 76.8606], tier: 'town', placeType: 'town' },
+  { id: 'moradabad', city: 'Moradabad', state: 'Uttar Pradesh', coordinates: [28.8386, 78.7733], tier: 'town', placeType: 'town' },
+];

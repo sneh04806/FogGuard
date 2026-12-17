@@ -1,0 +1,5 @@
+node_modules/
+.aws-sam/
+local-data/
+env.local.json
+samconfig.toml

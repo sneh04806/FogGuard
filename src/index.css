@@ -1,0 +1,146 @@
+/*
+  Global styles and colour palette for FogGuard.
+  Palette: Deep Navy Blue, Icy Blue, and Crisp White.
+*/
+
+:root {
+  --navy-950: #061020;
+  --navy-900: #0b1d3a;
+  --navy-800: #122b52;
+  --navy-700: #1b3b6f;
+  --ice-600: #0284c7;
+  --ice-500: #0ea5e9;
+  --ice-400: #38bdf8;
+  --ice-200: #bae6fd;
+  --ice-100: #e0f2fe;
+  --ice-50: #f0f9ff;
+
+  --white: #ffffff;
+  --bg-page: #f4f8fc;
+  --text-primary: #0b1d3a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-light: #dbeafe;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+
+  --shadow-sm: 0 4px 14px rgba(11, 29, 58, 0.06);
+  --shadow-md: 0 12px 30px rgba(11, 29, 58, 0.09);
+  --shadow-lg: 0 20px 44px rgba(6, 16, 32, 0.16);
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  background-color: var(--bg-page);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+.container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.section-eyebrow {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ice-600);
+  margin-bottom: 6px;
+}
+
+.section-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--navy-900);
+  letter-spacing: -0.02em;
+}
+
+.section-subtitle {
+  color: var(--text-secondary);
+  font-size: 0.98rem;
+  margin-top: 6px;
+}
+
+.sample-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: var(--ice-100);
+  color: var(--navy-800);
+  border: 1px solid var(--ice-200);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.sample-badge-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--ice-500);
+}
+
+@media (max-width: 768px) {
+  .container {
+    padding: 0 16px;
+  }
+
+  .section-title {
+    font-size: 1.45rem;
+  }
+}

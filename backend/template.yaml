@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FogGuard serverless backend (API Gateway HTTP API, Lambda, DynamoDB)
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Allowed frontend origin for CORS
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 15
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref FogGuardUserDataTable
+        DYNAMODB_ENDPOINT: ''
+
+Resources:
+  FogGuardHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+          - http://127.0.0.1:5173
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - X-FogGuard-Client-Id
+        MaxAge: 300
+
+  FogGuardUserDataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: FogGuardUserData
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/health.handler
+      Events:
+        GetHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /health
+            Method: GET
+
+  CitiesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/cities.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogGuardUserDataTable
+      Events:
+        ListCities:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /cities
+            Method: GET
+        SaveCity:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /cities
+            Method: POST
+        DeleteCity:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /cities/{cityId}
+            Method: DELETE
+
+  PreferencesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/preferences.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogGuardUserDataTable
+      Events:
+        GetPreferences:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /preferences
+            Method: GET
+        UpdatePreferences:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /preferences
+            Method: PUT
+
+  AlertsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/alerts.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref FogGuardUserDataTable
+      Events:
+        GetAlerts:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogGuardHttpApi
+            Path: /alerts
+            Method: GET
+
+Outputs:
+  ApiEndpoint:
+    Description: Base URL of the FogGuard HTTP API Gateway
+    Value: !Sub https://${FogGuardHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  DynamoDBTableName:
+    Description: DynamoDB table storing saved cities and user alert preferences
+    Value: !Ref FogGuardUserDataTable

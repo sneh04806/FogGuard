@@ -1,0 +1,770 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { searchAllIndianLocations } from '../../services/indiaGeoService';
+import {
+  ALERT_RULE_LEGEND,
+  evaluateVisibilityAlert,
+  fetchCityAlertWeather,
+  formatAlertTimestamp,
+  getCitySampleAlertWeather,
+  getDefaultMonitoredCities,
+  getQuickAlertCities,
+} from '../../services/weatherAlertService';
+import LocationAutocompleteInput from '../route/LocationAutocompleteInput';
+import {
+  AlertTriangleIcon,
+  BellIcon,
+  ClockIcon,
+  CloseIcon,
+  DropletIcon,
+  EyeIcon,
+  RefreshIcon,
+  ShieldIcon,
+  ThermometerIcon,
+} from '../Icons';
+import './WeatherAlerts.css';
+
+const FILTER_OPTIONS = [
+  { id: 'all', label: 'All Cities' },
+  { id: 'alerts', label: 'Active Warnings' },
+  { id: 'severe', label: 'Severe (Red)' },
+  { id: 'warning', label: 'Fog Warning (Orange)' },
+  { id: 'clear', label: 'Clear & Watch' },
+];
+
+export default function WeatherAlerts() {
+  const [monitoredCities, setMonitoredCities] = useState(() =>
+    getDefaultMonitoredCities()
+  );
+  const [alertsByCityId, setAlertsByCityId] = useState(() => {
+    const initial = {};
+    for (const city of getDefaultMonitoredCities()) {
+      initial[city.id] = {
+        weather: null,
+        checkedAtIso: null,
+        isLoading: true,
+      };
+    }
+    return initial;
+  });
+
+  const [dataMode, setDataMode] = useState('live'); // 'live' | 'sample'
+  const [searchText, setSearchText] = useState('');
+  const [selectedSearchCity, setSelectedSearchCity] = useState(null);
+  const [searchFeedback, setSearchFeedback] = useState('');
+  const [isAddingCity, setIsAddingCity] = useState(false);
+
+  const [activeFilter, setActiveFilter] = useState('all');
+  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
+  const [lastBatchCheckedIso, setLastBatchCheckedIso] = useState(null);
+
+  const requestTokenByCityRef = useRef({});
+  const isMountedRef = useRef(true);
+
+  const quickCities = useMemo(() => getQuickAlertCities(), []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const loadLiveCity = useCallback(async (city, { forceRefresh = false } = {}) => {
+    const token = (requestTokenByCityRef.current[city.id] || 0) + 1;
+    requestTokenByCityRef.current[city.id] = token;
+
+    setAlertsByCityId((prev) => ({
+      ...prev,
+      [city.id]: {
+        weather: prev[city.id]?.weather || null,
+        checkedAtIso: prev[city.id]?.checkedAtIso || null,
+        isLoading: true,
+      },
+    }));
+
+    const result = await fetchCityAlertWeather(city, { forceRefresh });
+
+    if (!isMountedRef.current) return;
+    if (requestTokenByCityRef.current[city.id] !== token) return;
+
+    setAlertsByCityId((prev) => ({
+      ...prev,
+      [city.id]: {
+        weather: result.weather,
+        checkedAtIso: result.checkedAtIso,
+        isLoading: false,
+      },
+    }));
+    setLastBatchCheckedIso(result.checkedAtIso);
+  }, []);
+
+  // Fetch live Open-Meteo readings for default cities on initial mount
+  useEffect(() => {
+    let cancelled = false;
+    const initialCities = getDefaultMonitoredCities();
+
+    async function fetchInitialBatch() {
+      const results = await Promise.all(
+        initialCities.map(async (city) => {
+          const token = (requestTokenByCityRef.current[city.id] || 0) + 1;
+          requestTokenByCityRef.current[city.id] = token;
+          const res = await fetchCityAlertWeather(city);
+          return { cityId: city.id, token, ...res };
+        })
+      );
+
+      if (cancelled || !isMountedRef.current) return;
+
+      setAlertsByCityId((prev) => {
+        const next = { ...prev };
+        for (const item of results) {
+          if (requestTokenByCityRef.current[item.cityId] === item.token) {
+            next[item.cityId] = {
+              weather: item.weather,
+              checkedAtIso: item.checkedAtIso,
+              isLoading: false,
+            };
+          }
+        }
+        return next;
+      });
+      setLastBatchCheckedIso(new Date().toISOString());
+    }
+
+    fetchInitialBatch();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshAllLive = async (citiesToRefresh = monitoredCities) => {
+    setDataMode('live');
+    setIsRefreshingAll(true);
+    try {
+      await Promise.all(
+        citiesToRefresh.map((city) => loadLiveCity(city, { forceRefresh: true }))
+      );
+      if (isMountedRef.current) {
+        setLastBatchCheckedIso(new Date().toISOString());
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsRefreshingAll(false);
+      }
+    }
+  };
+
+  const handleToggleSamplePreview = async () => {
+    if (dataMode === 'live') {
+      setDataMode('sample');
+      setSearchFeedback(
+        'Showing static sample previews where available (not live Open-Meteo data).'
+      );
+      const sampleMap = {};
+      for (const city of monitoredCities) {
+        const sampleRes = getCitySampleAlertWeather(city);
+        sampleMap[city.id] = {
+          weather: sampleRes.weather,
+          checkedAtIso: null,
+          isLoading: false,
+        };
+      }
+      setAlertsByCityId(sampleMap);
+      return;
+    }
+
+    setSearchFeedback('');
+    await refreshAllLive(monitoredCities);
+  };
+
+  const addAndMonitorCity = async (cityObj) => {
+    setSearchFeedback('');
+    const alreadyExists = monitoredCities.some(
+      (existing) =>
+        existing.id === cityObj.id ||
+        (existing.city.toLowerCase() === cityObj.city.toLowerCase() &&
+          existing.state.toLowerCase() === cityObj.state.toLowerCase())
+    );
+
+    const targetCity = alreadyExists
+      ? monitoredCities.find(
+          (existing) =>
+            existing.id === cityObj.id ||
+            (existing.city.toLowerCase() === cityObj.city.toLowerCase() &&
+              existing.state.toLowerCase() === cityObj.state.toLowerCase())
+        )
+      : cityObj;
+
+    let nextCities = monitoredCities;
+    if (!alreadyExists) {
+      nextCities = [cityObj, ...monitoredCities];
+      setMonitoredCities(nextCities);
+    }
+
+    if (dataMode === 'sample') {
+      setDataMode('live');
+      // Reload existing cities in live mode alongside the new city
+      await refreshAllLive(nextCities);
+    } else {
+      await loadLiveCity(targetCity, { forceRefresh: alreadyExists });
+    }
+  };
+
+  const handleSearchSubmit = async (event) => {
+    event.preventDefault();
+    setSearchFeedback('');
+
+    if (selectedSearchCity?.coordinates) {
+      const cityToAdd = selectedSearchCity;
+      setSearchText('');
+      setSelectedSearchCity(null);
+      await addAndMonitorCity(cityToAdd);
+      return;
+    }
+
+    const trimmed = searchText.trim();
+    if (!trimmed) {
+      setSearchFeedback('Enter an Indian city or town name to monitor.');
+      return;
+    }
+
+    setIsAddingCity(true);
+    try {
+      const { results } = await searchAllIndianLocations(trimmed);
+      if (results.length === 0) {
+        setSearchFeedback(
+          `No Indian city or town matched "${trimmed}". Try selecting a suggestion from the list.`
+        );
+        return;
+      }
+      const chosen = results[0];
+      setSearchText('');
+      setSelectedSearchCity(null);
+      await addAndMonitorCity(chosen);
+    } catch {
+      setSearchFeedback(
+        'Could not look up that location right now. Please select from the city suggestions.'
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setIsAddingCity(false);
+      }
+    }
+  };
+
+  const handleSelectSuggestion = async (city) => {
+    setSearchText('');
+    setSelectedSearchCity(null);
+    await addAndMonitorCity(city);
+  };
+
+  const handleRemoveCity = (cityId) => {
+    setMonitoredCities((prev) => prev.filter((city) => city.id !== cityId));
+    setAlertsByCityId((prev) => {
+      const next = { ...prev };
+      delete next[cityId];
+      return next;
+    });
+  };
+
+  const handlePreviewSingleSample = (city) => {
+    const sampleRes = getCitySampleAlertWeather(city);
+    setAlertsByCityId((prev) => ({
+      ...prev,
+      [city.id]: {
+        weather: sampleRes.weather,
+        checkedAtIso: null,
+        isLoading: false,
+      },
+    }));
+  };
+
+  // Build evaluated cards sorted by severity rank (highest risk first)
+  const evaluatedEntries = useMemo(() => {
+    return monitoredCities
+      .map((city) => {
+        const record = alertsByCityId[city.id] || {
+          weather: null,
+          checkedAtIso: null,
+          isLoading: false,
+        };
+        const evaluation = evaluateVisibilityAlert(record.weather, {
+          isLoading: record.isLoading,
+        });
+        return {
+          city,
+          record,
+          evaluation,
+        };
+      })
+      .sort((a, b) => b.evaluation.rank - a.evaluation.rank);
+  }, [monitoredCities, alertsByCityId]);
+
+  const counts = useMemo(() => {
+    const summary = {
+      total: evaluatedEntries.length,
+      severe: 0,
+      warning: 0,
+      cautionOrWatch: 0,
+      clear: 0,
+      unavailable: 0,
+      liveCount: 0,
+      sampleCount: 0,
+    };
+
+    for (const { record, evaluation } of evaluatedEntries) {
+      if (record.weather?.isLive) summary.liveCount += 1;
+      if (record.weather?.status === 'sample') summary.sampleCount += 1;
+
+      if (evaluation.severity === 'severe') summary.severe += 1;
+      else if (evaluation.severity === 'warning') summary.warning += 1;
+      else if (
+        evaluation.severity === 'watch' ||
+        evaluation.severity === 'caution'
+      ) {
+        summary.cautionOrWatch += 1;
+      } else if (evaluation.severity === 'clear') summary.clear += 1;
+      else if (
+        evaluation.severity === 'error' ||
+        evaluation.severity === 'unavailable'
+      ) {
+        summary.unavailable += 1;
+      }
+    }
+    return summary;
+  }, [evaluatedEntries]);
+
+  const filteredEntries = useMemo(() => {
+    if (activeFilter === 'all') return evaluatedEntries;
+    if (activeFilter === 'alerts') {
+      return evaluatedEntries.filter(
+        ({ evaluation }) =>
+          evaluation.severity === 'severe' ||
+          evaluation.severity === 'warning' ||
+          evaluation.severity === 'watch' ||
+          evaluation.severity === 'caution'
+      );
+    }
+    if (activeFilter === 'severe') {
+      return evaluatedEntries.filter(
+        ({ evaluation }) => evaluation.severity === 'severe'
+      );
+    }
+    if (activeFilter === 'warning') {
+      return evaluatedEntries.filter(
+        ({ evaluation }) => evaluation.severity === 'warning'
+      );
+    }
+    return evaluatedEntries.filter(
+      ({ evaluation }) =>
+        evaluation.severity === 'clear' || evaluation.severity === 'watch'
+    );
+  }, [evaluatedEntries, activeFilter]);
+
+  const monitoredIdSet = useMemo(
+    () => new Set(monitoredCities.map((c) => c.id)),
+    [monitoredCities]
+  );
+
+  return (
+    <section id="weather-alerts" className="alerts-section">
+      <div className="container">
+        <div className="section-header">
+          <div>
+            <span className="section-eyebrow">Real-Time Weather Alerts</span>
+            <h2 className="section-title">
+              City Fog &amp; Visibility Alert Monitor
+            </h2>
+            <p className="section-subtitle">
+              Track live Open-Meteo visibility, temperature, and humidity across
+              selected Indian cities with clear prototype fog warnings.
+            </p>
+          </div>
+
+          <div className="alerts-header-badges">
+            <span
+              className={`alerts-mode-badge ${
+                dataMode === 'sample' ? 'is-sample' : 'is-live'
+              }`}
+            >
+              <span className="alerts-mode-dot" aria-hidden="true" />
+              {dataMode === 'sample'
+                ? 'Sample Data • Static Preview (Not Live)'
+                : `Live Open-Meteo API${
+                    lastBatchCheckedIso
+                      ? ` • ${formatAlertTimestamp({
+                          checkedAtIso: lastBatchCheckedIso,
+                          status: 'live',
+                        })}`
+                      : ''
+                  }`}
+            </span>
+          </div>
+        </div>
+
+        <div className="alerts-shell">
+          {/* Prototype Alert Threshold Legend */}
+          <div className="alerts-rules-strip" role="region" aria-label="Prototype alert thresholds">
+            <div className="alerts-rules-grid">
+              {ALERT_RULE_LEGEND.map((item) => (
+                <div
+                  key={item.id}
+                  className={`alert-rule-chip is-${item.tone}`}
+                >
+                  <div className="alert-rule-top">
+                    <span className={`alert-rule-dot is-${item.tone}`} aria-hidden="true" />
+                    <strong className="alert-rule-name">{item.label}</strong>
+                  </div>
+                  <span className="alert-rule-threshold">{item.rule}</span>
+                </div>
+              ))}
+            </div>
+            <p className="alerts-prototype-note">
+              <ShieldIcon size={15} />
+              <span>
+                Prototype alert rules only (&lt; 300 m severe, &lt; 1,000 m fog
+                warning, &gt;= 1,000 m no visibility-based alert) — not certified
+                road-safety standards.
+              </span>
+            </p>
+          </div>
+
+          {/* Search & Actions Bar */}
+          <form className="alerts-controls-form" onSubmit={handleSearchSubmit}>
+            <div className="alerts-search-row">
+              <div className="alerts-search-input-col">
+                <LocationAutocompleteInput
+                  id="alerts-city-search"
+                  label="Search & Add Indian City"
+                  placeholder="Search any Indian city or town (e.g. Delhi, Amritsar, Pune)..."
+                  value={searchText}
+                  hasSelectedLocation={Boolean(selectedSearchCity)}
+                  onInputChange={(text) => {
+                    setSearchText(text);
+                    setSelectedSearchCity(null);
+                    setSearchFeedback('');
+                  }}
+                  onSelectLocation={handleSelectSuggestion}
+                />
+              </div>
+
+              <div className="alerts-action-buttons">
+                <button
+                  type="submit"
+                  className="alerts-primary-btn"
+                  disabled={isAddingCity}
+                >
+                  <BellIcon size={17} />
+                  <span>{isAddingCity ? 'Adding...' : 'Monitor City'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="alerts-refresh-btn"
+                  onClick={() => refreshAllLive()}
+                  disabled={isRefreshingAll || monitoredCities.length === 0}
+                >
+                  <RefreshIcon size={16} />
+                  <span>
+                    {isRefreshingAll ? 'Refreshing...' : 'Refresh Live'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`alerts-sample-toggle-btn ${
+                    dataMode === 'sample' ? 'is-active' : ''
+                  }`}
+                  onClick={handleToggleSamplePreview}
+                  disabled={isRefreshingAll || monitoredCities.length === 0}
+                >
+                  {dataMode === 'sample'
+                    ? 'Switch to Live Weather'
+                    : 'Preview Sample Data'}
+                </button>
+              </div>
+            </div>
+
+            {searchFeedback && (
+              <p className="alerts-feedback-banner" role="status">
+                {searchFeedback}
+              </p>
+            )}
+
+            {/* Quick-Add Popular Indian Cities */}
+            <div className="alerts-quick-cities">
+              <span className="alerts-quick-label">Quick add cities:</span>
+              <div className="alerts-quick-chips">
+                {quickCities.map((city) => {
+                  const isAdded = monitoredIdSet.has(city.id);
+                  return (
+                    <button
+                      key={city.id}
+                      type="button"
+                      className={`alerts-quick-chip ${isAdded ? 'is-added' : ''}`}
+                      onClick={() => addAndMonitorCity(city)}
+                      disabled={isRefreshingAll}
+                      title={
+                        isAdded
+                          ? `${city.city} is already monitored (click to refresh)`
+                          : `Add ${city.city} to alerts monitor`
+                      }
+                    >
+                      <span>{isAdded ? `✓ ${city.city}` : `+ ${city.city}`}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </form>
+
+          {/* Summary Counts & Filter Tabs */}
+          <div className="alerts-toolbar">
+            <div className="alerts-summary-counts" aria-label="Alert summary counts">
+              <span className="summary-count-pill">
+                Monitored: <strong>{counts.total}</strong>
+              </span>
+              <span className="summary-count-pill is-red">
+                Severe: <strong>{counts.severe}</strong>
+              </span>
+              <span className="summary-count-pill is-orange">
+                Fog Warning: <strong>{counts.warning}</strong>
+              </span>
+              <span className="summary-count-pill is-yellow">
+                Watch / Caution: <strong>{counts.cautionOrWatch}</strong>
+              </span>
+              <span className="summary-count-pill is-clear">
+                Clear: <strong>{counts.clear}</strong>
+              </span>
+              {counts.unavailable > 0 && (
+                <span className="summary-count-pill is-unavailable">
+                  Unavailable: <strong>{counts.unavailable}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="alerts-filter-tabs" role="tablist" aria-label="Filter city alerts">
+              {FILTER_OPTIONS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFilter === tab.id}
+                  className={`alerts-filter-tab ${
+                    activeFilter === tab.id ? 'is-active' : ''
+                  }`}
+                  onClick={() => setActiveFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* City Alert Cards */}
+          {monitoredCities.length === 0 ? (
+            <div className="alerts-empty-state">
+              <BellIcon size={26} />
+              <h3>No cities currently monitored</h3>
+              <p>
+                Search for any Indian city above or click a quick-add city chip
+                to start monitoring live fog alerts.
+              </p>
+            </div>
+          ) : filteredEntries.length === 0 ? (
+            <div className="alerts-empty-state">
+              <ShieldIcon size={26} />
+              <h3>No cities match this alert filter</h3>
+              <p>
+                None of your monitored cities currently fall under the selected
+                filter. Switch to &ldquo;All Cities&rdquo; to see every monitored
+                location.
+              </p>
+            </div>
+          ) : (
+            <div className="alerts-cards-grid">
+              {filteredEntries.map(({ city, record, evaluation }) => {
+                const weather = record.weather;
+                const isLive = Boolean(weather?.isLive);
+                const isSample = weather?.status === 'sample';
+                const isError = weather?.status === 'error';
+                const isUnavailable =
+                  !record.isLoading &&
+                  (!weather ||
+                    weather.status === 'error' ||
+                    weather.status === 'unavailable');
+
+                const sourceBadgeLabel = record.isLoading
+                  ? 'Fetching Live Data...'
+                  : isLive
+                    ? weather.fromCache
+                      ? 'Live • Open-Meteo (Cached)'
+                      : 'Live • Open-Meteo API'
+                    : isSample
+                      ? 'Sample Data (Static Preview)'
+                      : isError
+                        ? 'API Error • Unavailable'
+                        : 'Data Unavailable';
+
+                const sourceBadgeClass = record.isLoading
+                  ? 'is-loading'
+                  : isLive
+                    ? 'is-live'
+                    : isSample
+                      ? 'is-sample'
+                      : 'is-unavailable';
+
+                const hasStaticSampleFallback =
+                  isUnavailable &&
+                  getCitySampleAlertWeather(city).weather.status === 'sample';
+
+                const updatedText = formatAlertTimestamp({
+                  observedTime: weather?.observedTime,
+                  checkedAtIso: record.checkedAtIso,
+                  status: record.isLoading ? 'loading' : weather?.status,
+                });
+
+                return (
+                  <article
+                    key={city.id}
+                    className={`alert-city-card alert-tone-${evaluation.colorTone}`}
+                  >
+                    <div className="alert-card-top">
+                      <span className={`alert-source-pill ${sourceBadgeClass}`}>
+                        {sourceBadgeLabel}
+                      </span>
+                      <button
+                        type="button"
+                        className="alert-remove-btn"
+                        onClick={() => handleRemoveCity(city.id)}
+                        aria-label={`Remove ${city.city} from monitored alerts`}
+                        title={`Remove ${city.city}`}
+                      >
+                        <CloseIcon size={15} />
+                      </button>
+                    </div>
+
+                    <div className="alert-city-header">
+                      <div>
+                        <h3 className="alert-city-name">{city.city}</h3>
+                        <p className="alert-city-state">{city.state}</p>
+                      </div>
+                      <span
+                        className={`alert-severity-badge is-${evaluation.colorTone}`}
+                      >
+                        <AlertTriangleIcon size={14} />
+                        <span>{evaluation.badgeLabel}</span>
+                      </span>
+                    </div>
+
+                    {/* Alert Rule Headline & Detail */}
+                    <div
+                      className={`alert-message-box is-${evaluation.colorTone}`}
+                      role="status"
+                    >
+                      <strong className="alert-message-headline">
+                        {evaluation.headline}
+                      </strong>
+                      <p className="alert-message-detail">{evaluation.detail}</p>
+                    </div>
+
+                    {/* Weather Metrics */}
+                    {record.isLoading ? (
+                      <div className="alert-loading-metrics">
+                        <span className="alerts-spinner" aria-hidden="true" />
+                        <span>
+                          Requesting live visibility, temperature &amp; humidity...
+                        </span>
+                      </div>
+                    ) : isUnavailable ? (
+                      <div className="alert-unavailable-metrics">
+                        <p>
+                          No live metrics displayed — weather values are never
+                          invented when Open-Meteo is unreachable.
+                        </p>
+                      </div>
+                    ) : (
+                      <dl className="alert-metrics-grid">
+                        <div className="alert-metric-item">
+                          <dt>
+                            <EyeIcon size={14} />
+                            <span>Visibility</span>
+                          </dt>
+                          <dd
+                            className={
+                              !evaluation.hasVisibility ? 'is-missing' : ''
+                            }
+                          >
+                            {weather.visibility || 'Unavailable'}
+                          </dd>
+                        </div>
+
+                        <div className="alert-metric-item">
+                          <dt>
+                            <ThermometerIcon size={14} />
+                            <span>Temperature</span>
+                          </dt>
+                          <dd>{weather.temperature || 'Unavailable'}</dd>
+                        </div>
+
+                        <div className="alert-metric-item">
+                          <dt>
+                            <DropletIcon size={14} />
+                            <span>Humidity</span>
+                          </dt>
+                          <dd>{weather.humidity || 'Unavailable'}</dd>
+                        </div>
+
+                        <div className="alert-metric-item">
+                          <dt>
+                            <ShieldIcon size={14} />
+                            <span>Fog Risk</span>
+                          </dt>
+                          <dd>{weather.fogRisk || 'Unavailable'}</dd>
+                        </div>
+                      </dl>
+                    )}
+
+                    {/* Card Footer: Last Updated + Actions */}
+                    <div className="alert-card-footer">
+                      <span className="alert-updated-time">
+                        <ClockIcon size={14} />
+                        <span>{updatedText}</span>
+                      </span>
+
+                      <div className="alert-card-actions">
+                        {hasStaticSampleFallback && (
+                          <button
+                            type="button"
+                            className="alert-card-sample-btn"
+                            onClick={() => handlePreviewSingleSample(city)}
+                          >
+                            View Sample
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="alert-card-refresh-btn"
+                          onClick={() =>
+                            loadLiveCity(city, { forceRefresh: true })
+                          }
+                          disabled={record.isLoading}
+                        >
+                          <RefreshIcon size={13} />
+                          <span>
+                            {isError || isSample ? 'Fetch Live' : 'Refresh'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
