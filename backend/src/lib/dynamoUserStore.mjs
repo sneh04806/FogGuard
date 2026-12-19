@@ -17,8 +17,8 @@ import {
   DEFAULT_MONITORED_CITIES,
 } from './defaultData.mjs';
 
-function userPk(clientId) {
-  return `USER#${clientId}`;
+function userPk(userId) {
+  return `USER#${userId}`;
 }
 
 function citySk(cityId) {
@@ -71,7 +71,9 @@ export function createDynamoUserStore({
       })
     );
 
-    const items = response.Items || [];
+    const items = (response.Items || []).filter(
+      (item) => !item.ownerSub || item.ownerSub === clientId
+    );
     const prefsItem = items.find((item) => item.SK === PREFS_SK) || null;
     const cityItems = items
       .filter((item) => typeof item.SK === 'string' && item.SK.startsWith('CITY#'))
@@ -92,6 +94,7 @@ export function createDynamoUserStore({
           PK: userPk(clientId),
           SK: citySk(city.cityId),
           entityType: 'CITY',
+          ownerSub: clientId,
           ...city,
           // Offset timestamps by 1ms so default order is preserved on sort
           addedAt: new Date(Date.now() - idx).toISOString(),
@@ -105,6 +108,7 @@ export function createDynamoUserStore({
           PK: userPk(clientId),
           SK: PREFS_SK,
           entityType: 'PREFERENCES',
+          ownerSub: clientId,
           ...stripPrefsRecord(existingPrefsItem),
           citiesInitialized: true,
           updatedAt: existingPrefsItem?.updatedAt || now,
@@ -174,6 +178,7 @@ export function createDynamoUserStore({
         PK: userPk(clientId),
         SK: citySk(cityData.cityId),
         entityType: 'CITY',
+        ownerSub: clientId,
         cityId: cityData.cityId,
         city: cityData.city,
         state: cityData.state,
@@ -212,15 +217,27 @@ export function createDynamoUserStore({
         return false;
       }
 
-      await docClient.send(
-        new DeleteCommand({
-          TableName: tableName,
-          Key: {
-            PK: userPk(clientId),
-            SK: citySk(cityId),
-          },
-        })
-      );
+      try {
+        await docClient.send(
+          new DeleteCommand({
+            TableName: tableName,
+            Key: {
+              PK: userPk(clientId),
+              SK: citySk(cityId),
+            },
+            ConditionExpression:
+              'attribute_exists(PK) AND attribute_exists(SK) AND (attribute_not_exists(ownerSub) OR ownerSub = :ownerSub)',
+            ExpressionAttributeValues: {
+              ':ownerSub': clientId,
+            },
+          })
+        );
+      } catch (error) {
+        if (error?.name === 'ConditionalCheckFailedException') {
+          return false;
+        }
+        throw error;
+      }
 
       return true;
     },
@@ -255,6 +272,7 @@ export function createDynamoUserStore({
         PK: userPk(clientId),
         SK: PREFS_SK,
         entityType: 'PREFERENCES',
+        ownerSub: clientId,
         severeBelowMeters: preferences.severeBelowMeters,
         warningBelowMeters: preferences.warningBelowMeters,
         defaultFilter: preferences.defaultFilter,

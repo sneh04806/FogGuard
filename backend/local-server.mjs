@@ -13,8 +13,16 @@ import { createHealthHandler } from './src/handlers/health.mjs';
 import { createCitiesHandler } from './src/handlers/cities.mjs';
 import { createPreferencesHandler } from './src/handlers/preferences.mjs';
 import { createAlertsHandler } from './src/handlers/alerts.mjs';
+import { createDefaultLocalJwtVerifier } from './src/lib/localJwtVerifier.mjs';
+import { errorResponse } from './src/lib/response.mjs';
 
 const DEFAULT_PORT = Number(process.env.PORT || 3001);
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': process.env.ALLOWED_ORIGIN || '*',
+  'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+};
 
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
@@ -25,7 +33,7 @@ function readRequestBody(req) {
   });
 }
 
-function buildApiGatewayEvent(req, url, bodyText) {
+function buildApiGatewayEvent(req, url, bodyText, jwtClaims = null) {
   const queryStringParameters = {};
   for (const [key, value] of url.searchParams.entries()) {
     queryStringParameters[key] = value;
@@ -43,6 +51,15 @@ function buildApiGatewayEvent(req, url, bodyText) {
         method: req.method || 'GET',
         path: url.pathname,
       },
+      ...(jwtClaims
+        ? {
+            authorizer: {
+              jwt: {
+                claims: jwtClaims,
+              },
+            },
+          }
+        : {}),
     },
     body: bodyText || null,
     isBase64Encoded: false,
@@ -52,13 +69,16 @@ function buildApiGatewayEvent(req, url, bodyText) {
 export function createLocalServer({
   storeOverride = null,
   weatherFetcher = undefined,
+  verifyBearerToken = createDefaultLocalJwtVerifier(),
+  authOptions = {},
 } = {}) {
   const healthHandler = createHealthHandler(storeOverride);
-  const citiesHandler = createCitiesHandler(storeOverride);
-  const preferencesHandler = createPreferencesHandler(storeOverride);
+  const citiesHandler = createCitiesHandler(storeOverride, authOptions);
+  const preferencesHandler = createPreferencesHandler(storeOverride, authOptions);
   const alertsHandler = createAlertsHandler({
     storeOverride,
     ...(weatherFetcher ? { weatherFetcher } : {}),
+    authOptions,
   });
 
   return http.createServer(async (req, res) => {
@@ -68,12 +88,54 @@ export function createLocalServer({
         `http://${req.headers.host || '127.0.0.1'}`
       );
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, CORS_HEADERS);
+        res.end('');
+        return;
+      }
+
       const bodyText =
         req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH'
           ? await readRequestBody(req)
           : '';
 
-      const event = buildApiGatewayEvent(req, url, bodyText);
+      const isPublicRoute = pathname === '/health';
+      let jwtClaims = null;
+
+      if (!isPublicRoute) {
+        const isKnownProtectedRoute =
+          pathname === '/cities' ||
+          pathname.startsWith('/cities/') ||
+          pathname === '/preferences' ||
+          pathname === '/alerts';
+
+        if (!isKnownProtectedRoute) {
+          const notFound = errorResponse(
+            404,
+            `Route ${req.method} ${pathname} not found.`,
+            'NOT_FOUND'
+          );
+          res.writeHead(notFound.statusCode, notFound.headers);
+          res.end(notFound.body);
+          return;
+        }
+
+        const authResult = await verifyBearerToken(req.headers);
+        if (!authResult?.ok) {
+          const unauthorized = errorResponse(
+            authResult?.statusCode || 401,
+            authResult?.error || 'Authentication required.',
+            authResult?.code || 'UNAUTHORIZED'
+          );
+          res.writeHead(unauthorized.statusCode, unauthorized.headers);
+          res.end(unauthorized.body);
+          return;
+        }
+        jwtClaims = authResult.claims;
+      }
+
+      const event = buildApiGatewayEvent(req, url, bodyText, jwtClaims);
       let lambdaResult;
 
       if (pathname === '/health') {
@@ -88,34 +150,16 @@ export function createLocalServer({
         lambdaResult = await preferencesHandler(event);
       } else if (pathname === '/alerts') {
         lambdaResult = await alertsHandler(event);
-      } else if (req.method === 'OPTIONS') {
-        lambdaResult = {
-          statusCode: 204,
-          headers: {
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': 'Content-Type,X-FogGuard-Client-Id',
-            'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-          },
-          body: '',
-        };
-      } else {
-        lambdaResult = {
-          statusCode: 404,
-          headers: {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-          },
-          body: JSON.stringify({
-            error: `Route ${req.method} ${pathname} not found.`,
-            code: 'NOT_FOUND',
-          }),
-        };
       }
 
       res.writeHead(lambdaResult.statusCode || 200, lambdaResult.headers || {});
       res.end(lambdaResult.body ?? '');
     } catch (error) {
-      console.error('[local-server] Unexpected error:', error);
+      console.error(
+        '[local-server] Unexpected error:',
+        error?.name || 'Error',
+        error?.message || ''
+      );
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({

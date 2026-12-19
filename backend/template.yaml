@@ -11,6 +11,16 @@ Parameters:
     Type: String
     Default: FogGuardUserData
     Description: Name of the DynamoDB table storing saved cities and alert preferences
+  CognitoRegion:
+    Type: String
+    Default: ap-south-1
+    Description: AWS region of the existing Amazon Cognito User Pool
+  CognitoUserPoolId:
+    Type: String
+    Description: Existing Amazon Cognito User Pool ID (e.g. ap-south-1_xxxxxxxxx)
+  CognitoUserPoolClientId:
+    Type: String
+    Description: Existing Amazon Cognito User Pool public App Client ID
 
 Globals:
   Function:
@@ -24,11 +34,23 @@ Globals:
         TABLE_NAME: !Ref FogGuardUserDataTable
         DYNAMODB_ENDPOINT: ''
         ALLOWED_ORIGIN: !Ref AllowedOrigin
+        COGNITO_REGION: !Ref CognitoRegion
+        COGNITO_USER_POOL_ID: !Ref CognitoUserPoolId
+        COGNITO_USER_POOL_CLIENT_ID: !Ref CognitoUserPoolClientId
 
 Resources:
   FogGuardHttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${CognitoRegion}.amazonaws.com/${CognitoUserPoolId}
+              audience:
+                - !Ref CognitoUserPoolClientId
       CorsConfiguration:
         AllowOrigins:
           - !Ref AllowedOrigin
@@ -41,11 +63,13 @@ Resources:
           - OPTIONS
         AllowHeaders:
           - Content-Type
-          - X-FogGuard-Client-Id
+          - Authorization
         MaxAge: 300
 
   FogGuardUserDataTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: !Ref DynamoDBTableName
       BillingMode: PAY_PER_REQUEST
@@ -72,6 +96,8 @@ Resources:
             ApiId: !Ref FogGuardHttpApi
             Path: /health
             Method: GET
+            Auth:
+              Authorizer: NONE
 
   CitiesFunction:
     Type: AWS::Serverless::Function

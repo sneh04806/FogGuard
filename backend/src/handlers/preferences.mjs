@@ -1,12 +1,12 @@
 /*
-  Lambda Handler: /preferences
+  Lambda Handler: /preferences (Protected by Cognito JWT Authorizer)
   - GET /preferences
   - PUT /preferences
 */
 
+import { extractAuthenticatedUser } from '../lib/auth.mjs';
 import {
   errorResponse,
-  getClientId,
   jsonResponse,
   parseJsonBody,
 } from '../lib/response.mjs';
@@ -21,7 +21,7 @@ function getHttpMethod(event) {
   ).toUpperCase();
 }
 
-export function createPreferencesHandler(storeOverride = null) {
+export function createPreferencesHandler(storeOverride = null, authOptions = {}) {
   return async function handler(event) {
     const method = getHttpMethod(event);
 
@@ -29,22 +29,19 @@ export function createPreferencesHandler(storeOverride = null) {
       return jsonResponse(204, null);
     }
 
-    const clientId = getClientId(event);
-    if (!clientId) {
-      return errorResponse(
-        400,
-        'Missing or invalid X-FogGuard-Client-Id header (expected 8–64 alphanumeric, hyphen, or underscore characters).',
-        'INVALID_CLIENT_ID'
-      );
+    const auth = extractAuthenticatedUser(event, authOptions);
+    if (!auth.ok) {
+      return errorResponse(auth.statusCode, auth.error, auth.code);
     }
 
+    const { userId } = auth.user;
     const store = getUserStore(storeOverride);
 
     try {
       if (method === 'GET') {
-        const preferences = await store.getPreferences(clientId);
+        const preferences = await store.getPreferences(userId);
         return jsonResponse(200, {
-          clientId,
+          userId,
           storageBackend: store.storageBackend,
           preferences,
         });
@@ -65,12 +62,13 @@ export function createPreferencesHandler(storeOverride = null) {
           return errorResponse(400, validation.error, 'INVALID_PREFERENCES');
         }
 
+        // Ignore any client-supplied userId/clientId/ownerSub; scope strictly to verified sub.
         const preferences = await store.savePreferences(
-          clientId,
+          userId,
           validation.value
         );
         return jsonResponse(200, {
-          clientId,
+          userId,
           storageBackend: store.storageBackend,
           preferences,
         });
@@ -82,7 +80,11 @@ export function createPreferencesHandler(storeOverride = null) {
         'METHOD_NOT_ALLOWED'
       );
     } catch (error) {
-      console.error('[preferences.handler] Database error:', error);
+      console.error(
+        '[preferences.handler] Database error:',
+        error?.name || 'Error',
+        error?.message || ''
+      );
       return errorResponse(
         500,
         'Database operation failed while processing alert preferences.',

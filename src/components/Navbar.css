@@ -74,6 +74,39 @@
   box-shadow: inset 0 0 0 1px rgba(186, 230, 253, 0.38);
 }
 
+.navbar-auth-item {
+  margin-left: 6px;
+}
+
+.navbar-auth-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border: 1px solid rgba(186, 230, 253, 0.34);
+  border-radius: 999px;
+  color: var(--ice-100);
+  background-color: rgba(255, 255, 255, 0.08);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.navbar-auth-link:hover:not(:disabled),
+.navbar-auth-link:focus-visible {
+  background-color: rgba(56, 189, 248, 0.22);
+  border-color: var(--ice-400);
+  color: var(--white);
+  outline: none;
+}
+
+.navbar-auth-link:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .navbar-toggle {
   display: none;
   background: transparent;
@@ -114,5 +147,17 @@
   .navbar-link {
     border-radius: 10px;
     padding: 10px 12px;
+  }
+
+  .navbar-auth-item {
+    margin-left: 0;
+    margin-top: 6px;
+  }
+
+  .navbar-auth-link {
+    width: 100%;
+    justify-content: center;
+    border-radius: 10px;
+    padding: 10px 14px;
   }
 }

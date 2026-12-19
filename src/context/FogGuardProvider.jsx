@@ -327,15 +327,16 @@ export default function FogGuardProvider({ children }) {
             await loadBrowserBatch(loadedCities, isCancelled);
           }
         }
-      } catch {
+      } catch (error) {
         if (cancelled || !isMountedRef.current) return;
 
         setBackendStatus({
           configured: true,
           connected: false,
           storageBackend: null,
-          notice:
-            'Local backend not reachable — running in browser-only live mode. Changes will not persist after refresh.',
+          notice: error?.isAuthError
+            ? 'Your session has expired. Please sign in again to access saved cities and preferences.'
+            : 'Backend not reachable — running in browser-only live mode. Changes will not persist after refresh.',
         });
         await loadBrowserBatch(defaultCities, isCancelled);
       }
@@ -380,13 +381,14 @@ export default function FogGuardProvider({ children }) {
               notice: '',
             }));
             return;
-          } catch {
+          } catch (error) {
             if (!isMountedRef.current) return;
             setBackendStatus((prev) => ({
               ...prev,
               connected: false,
-              notice:
-                'Local backend unavailable — refreshed live Open-Meteo readings directly in browser.',
+              notice: error?.isAuthError
+                ? 'Your session has expired. Please sign in again to sync alerts with your account.'
+                : 'Backend unavailable — refreshed live Open-Meteo readings directly in browser.',
             }));
           }
         }
@@ -464,11 +466,13 @@ export default function FogGuardProvider({ children }) {
                 notice: '',
               }));
             }
-          } catch {
+          } catch (error) {
             persistedToBackend = false;
             if (isMountedRef.current) {
               setAlertsNotice(
-                `Added ${normalizedCity.city} for this session (backend unavailable — will not persist after refresh).`
+                error?.isAuthError
+                  ? `Added ${normalizedCity.city} for this session (session expired — sign in again to save it to your account).`
+                  : `Added ${normalizedCity.city} for this session (backend unavailable — will not persist after refresh).`
               );
             }
           }
@@ -510,7 +514,9 @@ export default function FogGuardProvider({ children }) {
       } catch (error) {
         if (error.status !== 404 && isMountedRef.current) {
           setAlertsNotice(
-            'Removed from view for this session (could not sync deletion with backend).'
+            error?.isAuthError
+              ? 'Removed from view for this session (session expired — sign in again to sync deletion).'
+              : 'Removed from view for this session (could not sync deletion with backend).'
           );
         }
       }
@@ -581,12 +587,13 @@ export default function FogGuardProvider({ children }) {
         preferences: saved,
         message: 'Alert preferences saved and applied.',
       };
-    } catch {
+    } catch (error) {
       return {
         ok: true,
         preferences: normalized,
-        message:
-          'Applied preferences for this session (backend unavailable for persistence).',
+        message: error?.isAuthError
+          ? 'Applied preferences for this session (session expired — sign in again to persist them).'
+          : 'Applied preferences for this session (backend unavailable for persistence).',
       };
     }
   }, []);

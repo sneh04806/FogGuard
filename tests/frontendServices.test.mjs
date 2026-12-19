@@ -17,8 +17,8 @@ import {
   deleteAlertCity,
   fetchAlertPreferences,
   fetchBackendAlerts,
+  fetchBackendHealth,
   fetchSavedCities,
-  getOrCreateClientId,
   isBackendConfigured,
   sanitizeCityId,
   saveAlertCity,
@@ -35,9 +35,27 @@ function setupMockWindowStorage() {
       setItem(key, value) {
         store.set(key, String(value));
       },
+      removeItem(key) {
+        store.delete(key);
+      },
+    },
+    sessionStorage: {
+      getItem() {
+        return null;
+      },
+      setItem(key, value) {
+        store.set(`session:${key}`, String(value));
+      },
     },
   };
   return store;
+}
+
+function makeMockAccessToken(token, { sub = 'user-sub-123', exp = Math.floor(Date.now() / 1000) + 3600 } = {}) {
+  return {
+    payload: { sub, exp, token_use: 'access' },
+    toString: () => token,
+  };
 }
 
 test('indiaGeoService local search finds Indian cities and states', () => {
@@ -170,21 +188,26 @@ test('routeSafetyService samples checkpoints and never claims Low safety on inco
   }
 });
 
-test('backendApiService persists a single clientId, sends X-FogGuard-Client-Id, and calls all endpoints', async () => {
-  setupMockWindowStorage();
+test('backendApiService attaches Bearer access token on protected calls, keeps /health public, and never persists tokens', async () => {
+  const storage = setupMockWindowStorage();
   const prevApiUrl = globalThis.__FOGGUARD_API_BASE_URL__;
+  const prevSessionFetcher = globalThis.__FOGGUARD_FETCH_AUTH_SESSION__;
   const originalFetch = globalThis.fetch;
 
   try {
     globalThis.__FOGGUARD_API_BASE_URL__ = 'http://127.0.0.1:3001/';
     assert.equal(isBackendConfigured(), true);
-
-    const id1 = getOrCreateClientId();
-    const id2 = getOrCreateClientId();
-    assert.equal(id1, id2);
-    assert.ok(id1.length >= 8);
-
     assert.equal(sanitizeCityId('osm:123 45!'), 'osm-123-45');
+
+    let sessionFetchCalls = 0;
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = async () => {
+      sessionFetchCalls += 1;
+      return {
+        tokens: {
+          accessToken: makeMockAccessToken('mock-access-token-abc'),
+        },
+      };
+    };
 
     const recordedCalls = [];
     globalThis.fetch = async (url, options = {}) => {
@@ -192,6 +215,7 @@ test('backendApiService persists a single clientId, sends X-FogGuard-Client-Id, 
       return new Response(
         JSON.stringify({
           ok: true,
+          status: 'ok',
           cities: [],
           preferences: { severeBelowMeters: 300, warningBelowMeters: 1000 },
           alerts: [],
@@ -199,6 +223,13 @@ test('backendApiService persists a single clientId, sends X-FogGuard-Client-Id, 
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     };
+
+    // Public /health does not request auth session or send Authorization header
+    await fetchBackendHealth();
+    assert.equal(sessionFetchCalls, 0);
+    assert.equal(recordedCalls[0].url, 'http://127.0.0.1:3001/health');
+    assert.equal(recordedCalls[0].options.headers.Authorization, undefined);
+    assert.equal(recordedCalls[0].options.headers['X-FogGuard-Client-Id'], undefined);
 
     await fetchSavedCities();
     await saveAlertCity({
@@ -217,19 +248,130 @@ test('backendApiService persists a single clientId, sends X-FogGuard-Client-Id, 
     });
     await fetchBackendAlerts({ refresh: true });
 
-    assert.equal(recordedCalls.length, 6);
-    for (const call of recordedCalls) {
-      assert.equal(call.options.headers['X-FogGuard-Client-Id'], id1);
+    assert.equal(recordedCalls.length, 7);
+    assert.equal(sessionFetchCalls, 6);
+    for (const call of recordedCalls.slice(1)) {
+      assert.equal(call.options.headers.Authorization, 'Bearer mock-access-token-abc');
+      assert.equal(call.options.headers['X-FogGuard-Client-Id'], undefined);
     }
-    assert.equal(recordedCalls[0].url, 'http://127.0.0.1:3001/cities');
-    assert.equal(recordedCalls[1].options.method, 'POST');
-    assert.equal(recordedCalls[2].url, 'http://127.0.0.1:3001/cities/pune');
-    assert.equal(recordedCalls[2].options.method, 'DELETE');
-    assert.equal(recordedCalls[3].url, 'http://127.0.0.1:3001/preferences');
-    assert.equal(recordedCalls[4].options.method, 'PUT');
-    assert.equal(recordedCalls[5].url, 'http://127.0.0.1:3001/alerts?refresh=true');
+    assert.equal(recordedCalls[1].url, 'http://127.0.0.1:3001/cities');
+    assert.equal(recordedCalls[2].options.method, 'POST');
+    assert.equal(recordedCalls[3].url, 'http://127.0.0.1:3001/cities/pune');
+    assert.equal(recordedCalls[3].options.method, 'DELETE');
+    assert.equal(recordedCalls[4].url, 'http://127.0.0.1:3001/preferences');
+    assert.equal(recordedCalls[5].options.method, 'PUT');
+    assert.equal(recordedCalls[6].url, 'http://127.0.0.1:3001/alerts?refresh=true');
+
+    // Never manually writes tokens or clientId to localStorage/sessionStorage
+    assert.equal(storage.size, 0);
   } finally {
     globalThis.__FOGGUARD_API_BASE_URL__ = prevApiUrl;
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = prevSessionFetcher;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('backendApiService handles missing, expired, and 401-refreshed Cognito sessions cleanly', async () => {
+  const prevApiUrl = globalThis.__FOGGUARD_API_BASE_URL__;
+  const prevSessionFetcher = globalThis.__FOGGUARD_FETCH_AUTH_SESSION__;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    globalThis.__FOGGUARD_API_BASE_URL__ = 'http://127.0.0.1:3001';
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      return new Response('{}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    // 1. Missing session never calls fetch()
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = async () => ({ tokens: {} });
+    await assert.rejects(
+      () => fetchSavedCities(),
+      (err) => err.status === 401 && err.code === 'AUTH_REQUIRED' && err.isAuthError === true
+    );
+    assert.equal(fetchCalls, 0);
+
+    // 2. Session fetcher failure never calls fetch()
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = async () => {
+      throw new Error('Refresh token revoked');
+    };
+    await assert.rejects(
+      () => fetchSavedCities(),
+      (err) => err.status === 401 && err.code === 'SESSION_EXPIRED' && err.isAuthError === true
+    );
+    assert.equal(fetchCalls, 0);
+
+    // 3. Expired token that stays expired after forceRefresh never calls fetch()
+    const expiredExp = Math.floor(Date.now() / 1000) - 30;
+    const refreshFlags = [];
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = async (opts) => {
+      refreshFlags.push(Boolean(opts?.forceRefresh));
+      return {
+        tokens: {
+          accessToken: makeMockAccessToken('expired-token', { exp: expiredExp }),
+        },
+      };
+    };
+    await assert.rejects(
+      () => fetchSavedCities(),
+      (err) => err.status === 401 && err.code === 'SESSION_EXPIRED' && err.isAuthError === true
+    );
+    assert.deepEqual(refreshFlags, [false, true]);
+    assert.equal(fetchCalls, 0);
+
+    // 4. Expired token that refreshes successfully sends the fresh token
+    const seenAuthHeaders = [];
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = async (opts) => ({
+      tokens: {
+        accessToken: opts?.forceRefresh
+          ? makeMockAccessToken('fresh-access-token')
+          : makeMockAccessToken('stale-access-token', { exp: expiredExp }),
+      },
+    });
+    globalThis.fetch = async (_url, options = {}) => {
+      seenAuthHeaders.push(options.headers.Authorization);
+      return new Response(JSON.stringify({ cities: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    await fetchSavedCities();
+    assert.deepEqual(seenAuthHeaders, ['Bearer fresh-access-token']);
+
+    // 5. Backend HTTP 401 triggers exactly one forceRefresh retry
+    const retryAuthHeaders = [];
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = async (opts) => ({
+      tokens: {
+        accessToken: opts?.forceRefresh
+          ? makeMockAccessToken('rotated-access-token')
+          : makeMockAccessToken('revoked-access-token'),
+      },
+    });
+    globalThis.fetch = async (_url, options = {}) => {
+      retryAuthHeaders.push(options.headers.Authorization);
+      if (retryAuthHeaders.length === 1) {
+        return new Response(JSON.stringify({ error: 'Token expired', code: 'TOKEN_EXPIRED' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ cities: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    await fetchSavedCities();
+    assert.deepEqual(retryAuthHeaders, [
+      'Bearer revoked-access-token',
+      'Bearer rotated-access-token',
+    ]);
+  } finally {
+    globalThis.__FOGGUARD_API_BASE_URL__ = prevApiUrl;
+    globalThis.__FOGGUARD_FETCH_AUTH_SESSION__ = prevSessionFetcher;
     globalThis.fetch = originalFetch;
   }
 });

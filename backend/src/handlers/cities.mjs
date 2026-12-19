@@ -1,13 +1,13 @@
 /*
-  Lambda Handler: /cities
+  Lambda Handler: /cities (Protected by Cognito JWT Authorizer)
   - GET /cities
   - POST /cities
   - DELETE /cities/{cityId}
 */
 
+import { extractAuthenticatedUser } from '../lib/auth.mjs';
 import {
   errorResponse,
-  getClientId,
   jsonResponse,
   parseJsonBody,
 } from '../lib/response.mjs';
@@ -22,7 +22,7 @@ function getHttpMethod(event) {
   ).toUpperCase();
 }
 
-export function createCitiesHandler(storeOverride = null) {
+export function createCitiesHandler(storeOverride = null, authOptions = {}) {
   return async function handler(event) {
     const method = getHttpMethod(event);
 
@@ -30,22 +30,19 @@ export function createCitiesHandler(storeOverride = null) {
       return jsonResponse(204, null);
     }
 
-    const clientId = getClientId(event);
-    if (!clientId) {
-      return errorResponse(
-        400,
-        'Missing or invalid X-FogGuard-Client-Id header (expected 8–64 alphanumeric, hyphen, or underscore characters).',
-        'INVALID_CLIENT_ID'
-      );
+    const auth = extractAuthenticatedUser(event, authOptions);
+    if (!auth.ok) {
+      return errorResponse(auth.statusCode, auth.error, auth.code);
     }
 
+    const { userId } = auth.user;
     const store = getUserStore(storeOverride);
 
     try {
       if (method === 'GET') {
-        const cities = await store.listCities(clientId);
+        const cities = await store.listCities(userId);
         return jsonResponse(200, {
-          clientId,
+          userId,
           storageBackend: store.storageBackend,
           count: cities.length,
           cities,
@@ -67,9 +64,10 @@ export function createCitiesHandler(storeOverride = null) {
           return errorResponse(400, validation.error, 'INVALID_CITY_DATA');
         }
 
-        const savedCity = await store.saveCity(clientId, validation.value);
+        // Ignore any client-supplied userId/clientId/ownerSub; scope strictly to verified sub.
+        const savedCity = await store.saveCity(userId, validation.value);
         return jsonResponse(201, {
-          clientId,
+          userId,
           storageBackend: store.storageBackend,
           city: savedCity,
         });
@@ -78,8 +76,9 @@ export function createCitiesHandler(storeOverride = null) {
       if (method === 'DELETE') {
         const rawCityId =
           event?.pathParameters?.cityId ||
-          event?.rawPath?.split('/').filter(Boolean).pop() ||
-          '';
+          (event?.rawPath?.startsWith('/cities/')
+            ? event.rawPath.slice('/cities/'.length)
+            : '');
         const cityId = validateCityId(rawCityId);
 
         if (!cityId) {
@@ -90,17 +89,17 @@ export function createCitiesHandler(storeOverride = null) {
           );
         }
 
-        const deleted = await store.deleteCity(clientId, cityId);
+        const deleted = await store.deleteCity(userId, cityId);
         if (!deleted) {
           return errorResponse(
             404,
-            `City "${cityId}" was not found for this client.`,
+            `City "${cityId}" was not found for this account.`,
             'CITY_NOT_FOUND'
           );
         }
 
         return jsonResponse(200, {
-          clientId,
+          userId,
           storageBackend: store.storageBackend,
           deletedCityId: cityId,
         });
@@ -112,7 +111,11 @@ export function createCitiesHandler(storeOverride = null) {
         'METHOD_NOT_ALLOWED'
       );
     } catch (error) {
-      console.error('[cities.handler] Database error:', error);
+      console.error(
+        '[cities.handler] Database error:',
+        error?.name || 'Error',
+        error?.message || ''
+      );
       return errorResponse(
         500,
         'Database operation failed while processing saved cities.',

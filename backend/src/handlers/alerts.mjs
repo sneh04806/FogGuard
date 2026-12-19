@@ -1,14 +1,14 @@
 /*
-  Lambda Handler: GET /alerts
-  - Loads the client's saved cities and alert preferences from DynamoDB (or dev store).
+  Lambda Handler: GET /alerts (Protected by Cognito JWT Authorizer)
+  - Loads the authenticated user's saved cities and alert preferences from DynamoDB (or dev store).
   - Fetches live Open-Meteo readings in parallel via weatherFetcher.mjs.
   - Evaluates prototype fog alerts using shared/fogLogic.js.
 */
 
 import { evaluateVisibilityAlert } from '../shared/fogLogic.js';
+import { extractAuthenticatedUser } from '../lib/auth.mjs';
 import {
   errorResponse,
-  getClientId,
   jsonResponse,
 } from '../lib/response.mjs';
 import { getUserStore } from '../lib/storeProvider.mjs';
@@ -25,6 +25,7 @@ function getHttpMethod(event) {
 export function createAlertsHandler({
   storeOverride = null,
   weatherFetcher = fetchWeatherForCoordinates,
+  authOptions = {},
 } = {}) {
   return async function handler(event) {
     const method = getHttpMethod(event);
@@ -41,14 +42,12 @@ export function createAlertsHandler({
       );
     }
 
-    const clientId = getClientId(event);
-    if (!clientId) {
-      return errorResponse(
-        400,
-        'Missing or invalid X-FogGuard-Client-Id header (expected 8–64 alphanumeric, hyphen, or underscore characters).',
-        'INVALID_CLIENT_ID'
-      );
+    const auth = extractAuthenticatedUser(event, authOptions);
+    if (!auth.ok) {
+      return errorResponse(auth.statusCode, auth.error, auth.code);
     }
+
+    const { userId } = auth.user;
 
     const forceRefresh =
       String(event?.queryStringParameters?.refresh || '').toLowerCase() ===
@@ -61,12 +60,16 @@ export function createAlertsHandler({
     let seededDefaultsReadOnly;
 
     try {
-      const result = await store.readCitiesAndPreferences(clientId);
+      const result = await store.readCitiesAndPreferences(userId);
       cities = result.cities;
       preferences = result.preferences;
       seededDefaultsReadOnly = result.seededDefaultsReadOnly;
     } catch (error) {
-      console.error('[alerts.handler] Database error:', error);
+      console.error(
+        '[alerts.handler] Database error:',
+        error?.name || 'Error',
+        error?.message || ''
+      );
       return errorResponse(
         500,
         'Database operation failed while loading cities and alert preferences.',
@@ -84,7 +87,8 @@ export function createAlertsHandler({
         } catch (error) {
           console.error(
             `[alerts.handler] Weather fetch failed for ${city.cityId}:`,
-            error
+            error?.name || 'Error',
+            error?.message || ''
           );
           weather = {
             status: 'error',
@@ -116,7 +120,7 @@ export function createAlertsHandler({
     evaluatedAlerts.sort((a, b) => b.evaluation.rank - a.evaluation.rank);
 
     return jsonResponse(200, {
-      clientId,
+      userId,
       storageBackend: store.storageBackend,
       seededDefaultsReadOnly,
       checkedAtIso,

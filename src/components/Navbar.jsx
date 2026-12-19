@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { CloudFogIcon, MenuIcon, CloseIcon } from './Icons';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { CloudFogIcon, MenuIcon, CloseIcon, LogOutIcon } from './Icons';
+import { useAuth } from '../context/authState';
 import './Navbar.css';
 
 const NAV_LINKS = [
@@ -13,9 +14,26 @@ const NAV_LINKS = [
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
 
   const handleLinkClick = () => {
     setMenuOpen(false);
+  };
+
+  const handleLogout = async () => {
+    if (isLoggingOut) {
+      return;
+    }
+    setIsLoggingOut(true);
+    setMenuOpen(false);
+    try {
+      await signOut();
+      navigate('/auth', { replace: true });
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   return (
@@ -55,6 +73,17 @@ export default function Navbar() {
               </NavLink>
             </li>
           ))}
+          <li className="navbar-auth-item">
+            <button
+              type="button"
+              className="navbar-auth-link navbar-logout-btn"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+            >
+              <LogOutIcon size={15} />
+              <span>{isLoggingOut ? 'Logging out...' : 'Log Out'}</span>
+            </button>
+          </li>
         </ul>
       </nav>
     </header>

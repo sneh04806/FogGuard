@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# AWS generated and local deployment files
+.aws-sam/
+cloudfront-config.json
+cloudfront-config.jsonq
+oac-config.json
+backend/env.local.json
+
+# Environment secrets
+.env
+.env.*
+!.env.example
