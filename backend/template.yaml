@@ -1,11 +1,11 @@
-AWSTemplateFormatVersion: '2010-09-09'
+﻿AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: FogGuard serverless backend (API Gateway HTTP API, Lambda, DynamoDB)
 
 Parameters:
   AllowedOrigin:
     Type: String
-    Default: http://localhost:5173
+    Default: https://fog-guard.vercel.app
     Description: Allowed frontend origin for CORS
   DynamoDBTableName:
     Type: String
@@ -54,6 +54,7 @@ Resources:
       CorsConfiguration:
         AllowOrigins:
           - !Ref AllowedOrigin
+          - http://localhost:5173
           - http://127.0.0.1:5173
         AllowMethods:
           - GET
@@ -172,3 +173,5 @@ Outputs:
   DynamoDBTableName:
     Description: DynamoDB table storing saved cities and user alert preferences
     Value: !Ref FogGuardUserDataTable
+
+
